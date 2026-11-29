@@ -3,11 +3,12 @@
 #![warn(rustdoc::all)]
 #![warn(missing_docs)]
 
-pub mod error;
+pub mod errors;
 
 pub(crate) mod sync;
 #[doc(hidden)]
-pub mod vec;
+//pub mod marked;
+mod cow_in;
 pub mod sorted;
 pub mod iter;
 mod vk_callbacks;
@@ -45,10 +46,11 @@ pub use leimu_spirv as spirv;
 pub use spirv_tools;
 pub use bytemuck;
 
-pub use error::prelude::*;
+pub use errors::prelude::*;
 
-pub use vec::VecWrapper;
+//pub use marked::MarkedVec;
 pub use sorted::Sorted;
+pub use cow_in::*;
 pub use string::CompactStr;
 pub use c_string::CompactCStr;
 pub use version::Version;
@@ -175,26 +177,6 @@ pub(crate) fn default<T: Default>() -> T {
     T::default()
 }
 
-/// Macro for creating generic vector types ([`VecWrapper`]).
-///
-/// # Example
-/// ``` rust
-/// # fn main() {
-/// use leimu::vec_wrap;
-/// use leimu::pipeline_state::ColorBlendEnable;
-/// let state: ColorBlendEnable = vec_wrap![true, false, true, true];
-/// # }
-/// ```
-#[macro_export]
-macro_rules! vec_wrap {
-    [$v:expr; $n:expr] => {
-        $crate::vec::VecWrapper::with_len($v, $n)
-    };
-    [$($elem:expr),* $(,)?] => {
-        $crate::vec::VecWrapper::from_iter([$($elem),*])
-    };
-}
-
 pub(crate) trait With: Sized {
 
     #[inline]
@@ -239,7 +221,7 @@ pub enum AnyAllocator {
     #[default]
     Global,
     /// Uses any allocator implementing [`Allocator`], [`Send`] and [`Sync`].
-    Other(sync::Arc<dyn AllocatorSendSync>),
+    Custom(sync::Arc<dyn AllocatorSendSync>),
 }
 
 unsafe impl Allocator for AnyAllocator {
@@ -248,7 +230,7 @@ unsafe impl Allocator for AnyAllocator {
     fn allocate(&self, layout: std::alloc::Layout) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError> {
         match self {
             Self::Global => std::alloc::Global.allocate(layout),
-            Self::Other(a) => a.allocate(layout),
+            Self::Custom(a) => a.allocate(layout),
         }
     }
 
@@ -256,7 +238,7 @@ unsafe impl Allocator for AnyAllocator {
     fn allocate_zeroed(&self, layout: std::alloc::Layout) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError> {
         match self {
             Self::Global => std::alloc::Global.allocate_zeroed(layout),
-            Self::Other(a) => a.allocate_zeroed(layout),
+            Self::Custom(a) => a.allocate_zeroed(layout),
         }
     }
 
@@ -265,7 +247,7 @@ unsafe impl Allocator for AnyAllocator {
         unsafe {
             match self {
                 Self::Global => std::alloc::Global.deallocate(ptr, layout),
-                Self::Other(a) => a.deallocate(ptr, layout),
+                Self::Custom(a) => a.deallocate(ptr, layout),
             }
         }
     }
@@ -281,7 +263,7 @@ unsafe impl Allocator for AnyAllocator {
         unsafe {
             match self {
                 Self::Global => std::alloc::Global.grow(ptr, old_layout, new_layout),
-                Self::Other(a) => a.grow(ptr, old_layout, new_layout),
+                Self::Custom(a) => a.grow(ptr, old_layout, new_layout),
             }
         }
     }
@@ -297,7 +279,7 @@ unsafe impl Allocator for AnyAllocator {
         unsafe {
             match self {
                 Self::Global => std::alloc::Global.grow_zeroed(ptr, old_layout, new_layout),
-                Self::Other(a) => a.grow_zeroed(ptr, old_layout, new_layout)
+                Self::Custom(a) => a.grow_zeroed(ptr, old_layout, new_layout)
             }
         }
     }
@@ -313,7 +295,7 @@ unsafe impl Allocator for AnyAllocator {
         unsafe {
             match self {
                 Self::Global => std::alloc::Global.shrink(ptr, old_layout, new_layout),
-                Self::Other(a) => a.shrink(ptr, old_layout, new_layout),
+                Self::Custom(a) => a.shrink(ptr, old_layout, new_layout),
             }
         }
     }
@@ -321,7 +303,7 @@ unsafe impl Allocator for AnyAllocator {
 
 /// Constructs [`AnyAllocator`] from allocator `a`.
 pub fn any_allocator<A: AllocatorSendSync + 'static>(a: A) -> AnyAllocator {
-    AnyAllocator::Other(sync::Arc::new(a))
+    AnyAllocator::Custom(sync::Arc::new(a))
 }
 
 use mem::iter::CollectIn;

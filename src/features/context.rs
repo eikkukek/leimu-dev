@@ -9,7 +9,7 @@ use tuhka::vk;
 
 use crate::*;
 
-use error::*;
+use errors::*;
 
 use mem::{vec32, alloc_vec::Vec32, smallbox};
 

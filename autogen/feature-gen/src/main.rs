@@ -161,6 +161,7 @@ struct Extension {
     property_docs: Option<Vec<String>>,
     property_fields: Option<Vec<String>>,
     property_mappings: Option<Vec<String>>,
+    property_into: Option<Vec<bool>>,
 }
 
 #[derive(Deserialize)]
@@ -520,6 +521,13 @@ impl Feature {
                 {
                     field_mappings.push(quote! {
                         #name: value.#mapping != 0,
+                    });
+                } else if ext.property_into
+                    .as_ref()
+                    .is_some_and(|p| p[i])
+                {
+                    field_mappings.push(quote! {
+                        #name: value.#mapping.into(),
                     });
                 } else {
                     field_mappings.push(quote! {

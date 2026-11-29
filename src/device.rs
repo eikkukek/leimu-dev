@@ -1,3 +1,5 @@
+use std::thread_local;
+
 use core::{
     ffi::CStr,
     hash::{Hash, self},
@@ -5,13 +7,19 @@ use core::{
     any::TypeId,
     ptr::NonNull,
     slice,
+    cell::LazyCell,
 };
 
 use tuhka::vk;
 
 use crate::{
     sync::{Arc, Mutex, MutexGuard},
-    mem::{alloc_vec::Vec32, vec32},
+    mem::{
+        alloc_vec::Vec32,
+        vec32,
+        arena::Arena,
+        conditional::True,
+    },
     features::{
         FeatureName,
         DeviceFeature,
@@ -325,6 +333,13 @@ impl PollState {
 
 struct DeviceLock {
     _lock: MutexGuard<'static, DeviceId>,
+}
+
+thread_local! {
+
+    static TMP_ARENA: LazyCell<Arena<True>> = LazyCell::new(|| {
+        Arena::with_fallback(1 << 16).unwrap()
+    });
 }
 
 struct Inner {
@@ -1008,10 +1023,26 @@ impl Device {
         ShaderModule::new(self.clone(), attributes, allocator.unwrap_or_default())
     }
 
+    /// Creates a [`ShaderStage`].
+    #[inline]
+    pub fn create_shader_stage(
+        &self,
+        module: ShaderModule,
+        attributes: ShaderStageAttributes<'_>
+    ) -> Result<ShaderStage, ShaderReflectError> {
+        std::thread::LocalKey::with(
+            &TMP_ARENA,
+            |arena| {
+                let tmp_alloc = arena.guard();
+                ShaderStage::new(module, attributes, &tmp_alloc)
+            }
+        )
+    }
+
     /// Creates a [`PipelineLayout`].
     ///
     /// # Parameters
-    /// - `attributes`: the parameters used to create this set.
+    /// - `attributes`: the parameters used to create this layout.
     /// - `allocator`: this is **not** a GPU memory allocator, but a regular allocator implementing
     ///   [`Allocator`]. It is used for allocating needed data for of the [`PipelineLayout`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
@@ -1026,6 +1057,53 @@ impl Device {
         allocator: Option<AnyAllocator>,
     ) -> Result<PipelineLayout, PipelineLayoutError> {
         PipelineLayout::new(self.clone(), attributes, allocator.unwrap_or_default(), &std::alloc::Global)
+    }
+
+    /// Creates a [`PipelineCache`] with `attributes`.
+    ///
+    /// # Safety
+    /// - If [`PipelineCacheAttributes::initial_data`] is `Some`:
+    ///     - the data **must** have been the result of a previous call to [`PipelineCache::get_data`].
+    #[inline]
+    pub unsafe fn create_pipeline_cache(
+        &self,
+        attributes: PipelineCacheAttributes,
+    ) -> Result<PipelineCache, Error> {
+        unsafe {
+            PipelineCache::new(self.clone(), attributes)
+        }
+    }
+
+    /// Creates a [`VertexPipeline`].
+    ///
+    /// # Parameters
+    /// - `attributes`: the parameters used to create this pipeline.
+    /// - `pipeline_layout`: the [`PipelineLayout`] of this pipeline.
+    /// - `pipeline_cache`: an optional [`PipelineCache`] object.
+    ///
+    /// # Valid usage
+    /// In addition to the valid usages of [`VertexPipelineAttributes`]:
+    /// - the type of `pipeline_layout` **must** be [`PipelineLayoutType::vertex`].
+    #[inline]
+    pub fn create_vertex_pipeline(
+        &self,
+        attributes: VertexPipelineAttributes<'_>,
+        pipeline_layout: PipelineLayout,
+        pipeline_cache: Option<PipelineCache>,
+    ) -> Result<VertexPipeline, VertexPipelineError> {
+        std::thread::LocalKey::with(
+            &TMP_ARENA,
+            |arena| {
+                let tmp_alloc = arena.guard();
+                VertexPipeline::new(
+                    self.clone(),
+                    attributes,
+                    pipeline_layout,
+                    pipeline_cache, 
+                    &tmp_alloc,
+                )
+            }
+        )
     }
 
     /// Advances the runtime once.

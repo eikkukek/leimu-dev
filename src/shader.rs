@@ -1,10 +1,10 @@
-mod enums;
+mod types;
 mod capability;
 mod module;
-mod reflected;
+mod stage;
 mod layout;
 
-pub use enums::*;
+pub use types::*;
 pub use module::*;
-pub use reflected::*;
+pub use stage::*;
 pub use layout::*;

@@ -743,9 +743,9 @@ extension.path = "tuhka::ext::extended_dynamic_state2::NAME"
 extension.features = "vk::PhysicalDeviceExtendedDynamicState2FeaturesEXT"
 extension.no_core_feature = true
 enums = [
-  "PipelineStateKind::DepthBiasEnable",
-  "PipelineStateKind::PrimitiveRestartEnable",
-  "PipelineStateKind::RasterizerDiscardEnable",
+  "DynamicState::DepthBiasEnable",
+  "DynamicState::PrimitiveRestartEnable",
+  "DynamicState::RasterizerDiscardEnable",
 ]
 [[vk_13.features]]
 doc = [ 
@@ -761,6 +761,38 @@ extension.no_core_feature = true
 enums = [
   "Format::A4r4g4b4_Unorm_Pack16",
   "Format::A4b4g4r4_Unorm_Pack16",
+]
+[[vk_13.features]]
+doc = [
+  "Allows pipelines to [control shader subgroup size].",
+  "",
+  "[control shader subgroup size]: ShaderSubgroupSizeControl",
+]
+title = "subgroup_size_control"
+extension.path = "tuhka::ext::subgroup_size_control::NAME"
+extension.features = "vk::PhysicalDeviceSubgroupSizeControlFeatures"
+extension.vk_properties = "vk::PhysicalDeviceSubgroupSizeControlProperties"
+extension.property_fields = [
+  "min_subgroup_size: u32",
+  "max_subgroup_size: u32",
+  "required_subgroup_size_stages: ShaderStageFlags"
+]
+extension.property_docs = [
+  "The minimum subgroup size supported by this [Device].",
+  "The maximum subgroup size supported by this [Device].",
+  "The bitmask of shader stages, which support [`Required`] subgroup sizes.\n",
+  "\n",
+  "[`Required`]: ShaderSubgroupSizeControl::Required"
+]
+extension.property_mappings = [
+  "min_subgroup_size",
+  "max_subgroup_size",
+  "required_subgroup_size_stages"
+]
+extension.property_into = [
+  false,
+  false,
+  true,
 ]
 [[vk_14.features]]
 doc = [
@@ -1051,43 +1083,7 @@ extension.functions.fns.Fns = [
   "logic_op: vk::LogicOp",
 ]
 enums = [
-  "PipelineStateKind::LogicOp",
-]
-[[vk_ext.features]]
-doc = [
-  "Allows the [`PatchControlPoints`] pipeline state to be dynamic",
-  "",
-  "[`PatchControlPoints`]: pipeline_state::PatchControlPoints",
-]
-title = "extended_dynamic_state2_patch_control_points"
-extension.path = "tuhka::ext::extended_dynamic_state2::NAME"
-extension.functions.base = "ExtendedDynamicState2Fn"
-extension.functions.get_fns = "get_extended_dynamic_state2_fn"
-extension.functions.fns.Fns = [
-  "cmd_set_patch_control_points\n",
-  "command_buffer: vk::CommandBuffer\n",
-  "patch_control_points: u32",
-]
-enums = [
-  "PipelineStateKind::PatchControlPoints",
-]
-[[vk_ext.features]]
-doc = [
-  "Allows the [`TessellationDomainOrigin`] pipeline state to be dynamic",
-  "",
-  "[`TessellationDomainOrigin`]: pipeline_state::TessellationDomainOrigin",
-]
-title = "extended_dynamic_state3_tessellation_doman_origin"
-extension.path = "tuhka::ext::extended_dynamic_state3::NAME"
-extension.functions.base = "ExtendedDynamicState3Fn"
-extension.functions.get_fns = "get_extended_dynamic_state3_fn"
-extension.functions.fns.Fns = [
-  "cmd_set_tessellation_domain_origin\n",
-  "command_buffer: vk::CommandBuffer\n",
-  "domain_origin: vk::TessellationDomainOrigin",
-]
-enums = [
-  "PipelineStateKind::TessellationDomainOrigin"
+  "DynamicState::LogicOp",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1105,7 +1101,7 @@ extension.functions.fns.Fns = [
   "depth_clamp_enable: bool",
 ]
 enums = [
-  "PipelineStateKind::DepthClampEnable",
+  "DynamicState::DepthClampEnable",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1123,7 +1119,7 @@ extension.functions.fns.Fns = [
   "polygon_mode: vk::PolygonMode",
 ]
 enums = [
-  "PipelineStateKind::PolygonMode",
+  "DynamicState::PolygonMode",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1141,7 +1137,7 @@ extension.functions.fns.Fns = [
   "rasterization_samples: vk::SampleCountFlags",
 ]
 enums = [
-  "PipelineStateKind::RasterizationSamples",
+  "DynamicState::RasterizationSamples",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1160,7 +1156,7 @@ extension.functions.fns.Fns = [
   "sample_mask: Option<&[vk::SampleMask]>",
 ]
 enums = [
-  "PipelineStateKind::SampleMask",
+  "DynamicState::SampleMask",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1178,7 +1174,7 @@ extension.functions.fns.Fns = [
   "alpha_to_coverage_enable: bool",
 ]
 enums = [
-  "PipelineStateKind::AlphaToCoverageEnable",
+  "DynamicState::AlphaToCoverageEnable",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1196,7 +1192,7 @@ extension.functions.fns.Fns = [
   "alpha_to_one_enable: bool",
 ]
 enums = [
-  "PipelineStateKind::AlphaToOneEnable",
+  "DynamicState::AlphaToOneEnable",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1214,7 +1210,7 @@ extension.functions.fns.Fns = [
   "logic_op_enable: bool",
 ]
 enums = [
-  "PipelineStateKind::LogicOpEnable",
+  "DynamicState::LogicOpEnable",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1233,13 +1229,13 @@ extension.functions.fns.Fns = [
   "color_blend_enables: &[vk::Bool32]",
 ]
 enums = [
-  "PipelineStateKind::ColorBlendEnable",
+  "DynamicState::ColorBlendEnable",
 ]
 [[vk_ext.features]]
 doc = [
-  "Allows the [`ColorBlendEquations`] pipeline state to be dynamic",
+  "Allows the [`ColorBlendEquation`] pipeline state to be dynamic",
   "",
-  "[`ColorBlendEquations`]: pipeline_state::ColorBlendEquations",
+  "[`ColorBlendEquation`]: pipeline_state::ColorBlendEquation",
 ]
 title = "extended_dynamic_state3_color_blend_equation"
 extension.path = "tuhka::ext::extended_dynamic_state3::NAME"
@@ -1252,7 +1248,7 @@ extension.functions.fns.Fns = [
   "color_blend_equations: &[vk::ColorBlendEquationEXT]",
 ]
 enums = [
-  "PipelineStateKind::ColorBlendEquations",
+  "DynamicState::ColorBlendEquation",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1271,7 +1267,7 @@ extension.functions.fns.Fns = [
   "color_write_masks: &[vk::ColorComponentFlags]",
 ]
 enums = [
-  "PipelineStateKind::ColorWriteMask",
+  "DynamicState::ColorWriteMask",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1289,7 +1285,7 @@ extension.functions.fns.Fns = [
   "line_rasterization_mode: vk::LineRasterizationModeEXT",
 ]
 enums = [
-  "PipelineStateKind::LineRasterizationMode",
+  "DynamicState::LineRasterizationMode",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1307,7 +1303,7 @@ extension.functions.fns.Fns = [
   "stippled_line_enable: bool",
 ]
 enums = [
-  "PipelineStateKind::LineStippleEnable",
+  "DynamicState::LineStippleEnable",
 ]
 [[vk_ext.features]]
 doc = [
@@ -1326,7 +1322,7 @@ extension.functions.fns.Fns = [
   "vertex_attribute_descriptions: &[vk::VertexInputAttributeDescription2EXT<'_>]",
 ]
 enums = [
-  "PipelineStateKind::VertexInput",
+  "DynamicState::VertexInput",
 ]
 [[vk_ext.features]]
 doc = [

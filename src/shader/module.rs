@@ -6,6 +6,8 @@ use core::{
 
 use smallvec::SmallVec;
 
+use tuhka::vk;
+
 use spirv_tools::val;
 
 use val::Validator;
@@ -48,6 +50,7 @@ impl ShaderModuleAttributes<'_> {
 
 struct Inner {
     device: Device,
+    handle: vk::ShaderModule,
     ref_count: AtomicU64,
     pack_layout: Layout,
 }
@@ -282,6 +285,15 @@ impl ShaderModule {
                 }
             }
         }
+        let create_info = vk::ShaderModuleCreateInfo::default()
+            .code_size(size_of_val(attributes.spirv))
+            .code(attributes.spirv);
+        let handle = unsafe {
+            device.use_allocation_callbacks(|allocator| {
+                device.functions()
+                    .create_shader_module(&create_info, allocator)
+            }).map_err(ShaderValidationError::VulkanError)
+        }?;
         let mut inner = NonNull::dangling();
         let mut tag_ptr = None;
         let (pack_allocation, mut spirv) = 
@@ -331,6 +343,7 @@ impl ShaderModule {
         unsafe {
             inner.write(Inner {
                 device,
+                handle,
                 ref_count: AtomicU64::new(1),
                 pack_layout: pack_allocation.1,
             });
@@ -387,24 +400,19 @@ impl ShaderModule {
         }
     }
 
-    /// Creates a [`Shader`] from this module in an entry point.
-    ///
-    /// # Parameters
-    /// - `shader_tag`: An optional debug tag of the created shader.
-    /// - `shader_stage`: The [`ShaderStage`] of the entry point
-    /// - `name`: The name of the entry point.
-    ///
-    /// # Valid usage
-    /// - There **must** exist an entry point with `shader_stage' and `name` in the SPIR-V of this
-    ///   module.
     #[inline]
-    pub fn in_entry_point(
-        self,
-        shader_tag: Option<&str>,
-        shader_stage: ShaderStage,
-        name: &str,
-    ) -> Result<Shader, ShaderReflectError> {
-        Shader::new(self, shader_tag, shader_stage, name)
+    pub fn create_stage(
+        &self,
+        attributes: ShaderStageAttributes<'_>,
+    ) -> Result<ShaderStage, ShaderReflectError> {
+        self.device().create_shader_stage(self.clone(), attributes)
+    }
+
+    #[inline]
+    pub(crate) fn handle(&self) -> vk::ShaderModule {
+        unsafe {
+            self.inner().handle
+        }
     }
 }
 
@@ -435,6 +443,14 @@ impl Drop for ShaderModule {
                 .fetch_sub(1, atomic::Ordering::AcqRel);
             if ref_count == 1 {
                 let pack_layout = self.inner.as_ref().pack_layout;
+                self.device().use_allocation_callbacks(|allocator| {
+                    self.device()
+                        .functions()
+                        .destroy_shader_module(
+                            self.inner().handle,
+                            allocator
+                        );
+                });
                 self.inner.drop_in_place();
                 if let Some(tag) = self.tag() {
                     log::info!("destroyed `ShaderModule` `{tag}`")

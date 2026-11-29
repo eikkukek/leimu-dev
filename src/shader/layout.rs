@@ -11,7 +11,6 @@ use arrayvec::ArrayVec;
 use crate::*;
 use sync::{
     atomic::{self, AtomicU64},
-    Mutex,
 };
 use spirv::reflect;
 use mem::{
@@ -20,22 +19,28 @@ use mem::{
 };
 
 #[derive(Clone)]
-enum PipelineLayoutTypeInner
+pub(crate) enum PipelineLayoutTypeInner
 {
-    /// Specifies a simple compute shader.
+    /// Specifies a single compute shader.
     Compute {
-        compute: Shader,
+        /// The compute [`ShaderStage']
+        compute: ShaderStage,
     },
     /// Specifies a vertex shading layout.
     Vertex {
-        vertex: Shader,
-        fragment: Option<Shader>,
+        /// The vertex [`ShaderStage`].
+        vertex: ShaderStage,
+        /// The fragment [`ShaderStage`].
+        fragment: Option<ShaderStage>,
     },
     /// Specifies a mesh shading layout.
     Mesh {
-        task: Option<Shader>,
-        mesh: Shader,
-        fragment: Option<Shader>,
+        /// The task [`ShaderStage`].
+        task: Option<ShaderStage>,
+        /// The mesh [`ShaderStage`].
+        mesh: ShaderStage,
+        /// The fragment [`ShaderStage`].
+        fragment: Option<ShaderStage>,
     }
 }
 
@@ -59,13 +64,17 @@ impl PipelineLayoutType
     ///
     /// [`Compute`]: ShaderStage::Compute
     #[inline]
-    pub fn compute<'a, S>(compute: S) -> Result<Self, ShaderReflectError>
-        where S: Into<ShaderReflectArgs<'a>>
+    pub fn compute(compute: ShaderStage) -> Result<Self, ShaderReflectError>
     {
-        let args: ShaderReflectArgs = compute.into();
+        if compute.entry_point().exec_model != ExecutionModel::Compute {
+            Err(ShaderReflectError::MismatchedShaderStage {
+                expected: ExecutionModel::Compute,
+                found: compute.entry_point().exec_model,
+            })?
+        }
         Ok(Self {
             inner: PipelineLayoutTypeInner::Compute {
-                compute: args.reflect(ShaderStage::Compute)?,
+                compute,
             }
         })
     }
@@ -88,22 +97,29 @@ impl PipelineLayoutType
     /// [`Vertex`]: ShaderStage::Vertex
     /// [`Fragment`]: ShaderStage::Fragment
     #[inline]
-    pub fn vertex<'a, S>(
-        vertex: S,
-        fragment: Option<S>,
+    pub fn vertex(
+        vertex: ShaderStage,
+        fragment: Option<ShaderStage>,
     ) -> Result<Self, ShaderReflectError>
-        where S: Into<ShaderReflectArgs<'a>>
     {
-        let args: ShaderReflectArgs = vertex.into();
-        let vertex = args.reflect(ShaderStage::Vertex)?;
-        let args: Option<ShaderReflectArgs> = fragment
-            .map(Into::into);
-        let fragment = args
+        if vertex.entry_point().exec_model != ExecutionModel::Vertex {
+            Err(ShaderReflectError::MismatchedShaderStage {
+                expected: ExecutionModel::Vertex,
+                found: vertex.entry_point().exec_model,
+            })?
+        }
+        let fragment = fragment
             .into_iter()
             .try_fold(
                 None,
-                |_, args| {
-                    Ok(Some(args.reflect(ShaderStage::Fragment)?))
+                |_, stage| {
+                    if stage.entry_point().exec_model != ExecutionModel::Fragment {
+                        Err(ShaderReflectError::MismatchedShaderStage {
+                            expected: ExecutionModel::Fragment,
+                            found: stage.entry_point().exec_model
+                        })?
+                    }
+                    Ok(Some(stage))
                 }
             )?;
         Ok(Self {
@@ -141,21 +157,23 @@ impl PipelineLayoutType
     /// [`MeshEXT`]: ShaderStage::MeshEXT
     /// [`Fragment`]: ShaderStage::Fragment
     #[inline]
-    pub fn mesh<'a, S>(
-        task: Option<S>,
-        mesh: S,
-        fragment: Option<S>
+    pub fn mesh<'a>(
+        task: Option<ShaderStage>,
+        mesh: ShaderStage,
+        fragment: Option<ShaderStage>
     ) -> Result<Self, ShaderReflectError>
-        where S: Into<ShaderReflectArgs<'a>>
     {
-        let args: Option<ShaderReflectArgs> = task
-            .map(Into::into);
-        let task = args
+        let task = task
             .into_iter()
             .try_fold(
                 None,
-                |_, args| {
-                    let task = args.reflect(ShaderStage::TaskEXT)?;
+                |_, task| {
+                    if task.entry_point().exec_model != ExecutionModel::TaskEXT {
+                        Err(ShaderReflectError::MismatchedShaderStage {
+                            expected: ExecutionModel::TaskEXT,
+                            found: task.entry_point().exec_model,
+                        })?
+                    }
                     if !task.module()
                         .device()
                         .is_feature_enabled(vk_ext::task_shader::NAME)
@@ -165,8 +183,13 @@ impl PipelineLayoutType
                     Ok(Some(task))
                 }
             )?;
-        let args: ShaderReflectArgs = mesh.into();
-        let mesh = args.reflect(ShaderStage::MeshEXT)?;
+
+        if mesh.entry_point().exec_model != ExecutionModel::MeshEXT {
+            Err(ShaderReflectError::MismatchedShaderStage {
+                expected: ExecutionModel::MeshEXT,
+                found: mesh.entry_point().exec_model,
+            })?
+        }
         if !mesh
             .module()
             .device()
@@ -174,14 +197,18 @@ impl PipelineLayoutType
         {
             Err(ShaderReflectError::MeshShaderNotEnabled)?
         }
-        let args: Option<ShaderReflectArgs> = fragment
-            .map(Into::into);
-        let fragment = args
+        let fragment = fragment
             .into_iter()
             .try_fold(
                 None,
-                |_, args| {
-                    Ok(Some(args.reflect(ShaderStage::Fragment)?))
+                |_, fragment| {
+                    if fragment.entry_point().exec_model != ExecutionModel::Fragment {
+                        Err(ShaderReflectError::MismatchedShaderStage { 
+                            expected: ExecutionModel::Fragment,
+                            found: fragment.entry_point().exec_model,
+                        })?
+                    }
+                    Ok(Some(fragment))
                 }
             )?;
         Ok(Self {
@@ -191,8 +218,8 @@ impl PipelineLayoutType
 
     /// Returns an iterator over all the shaders.
     #[inline]
-    pub fn shaders(&self) -> impl Iterator<Item = &'_ Shader> {
-        let mut shaders = ArrayVec::<&Shader, 3>::new();
+    pub fn shaders(&self) -> impl Iterator<Item = &'_ ShaderStage> {
+        let mut shaders = ArrayVec::<&ShaderStage, 3>::new();
         match &self.inner {
             PipelineLayoutTypeInner::Compute { compute } => unsafe {
                 shaders.push_unchecked(compute);
@@ -214,6 +241,11 @@ impl PipelineLayoutType
             }
         }
         shaders.into_iter()
+    }
+
+    #[inline]
+    pub(crate) fn inner(&self) -> &PipelineLayoutTypeInner {
+        &self.inner
     }
 }
 
@@ -315,7 +347,7 @@ struct Inner {
     device: Device,
     ref_count: AtomicU64,
     ty: PipelineLayoutType,
-    handle: Mutex<vk::PipelineLayout>,
+    handle: vk::PipelineLayout,
     resources: NonNull<[ShaderResource]>,
     push_constants: NonNull<[PushConstantRange]>,
     set_layouts: NonNull<[vk::DescriptorSetLayout]>,
@@ -368,9 +400,8 @@ impl Drop for PipelineLayout {
                     .device
                     .functions()
                     .destroy_pipeline_layout(
-                        *self.inner()
-                            .handle
-                            .lock(),
+                        self.inner()
+                            .handle,
                         cb,
                     )
                 );
@@ -413,7 +444,7 @@ impl PipelineLayout {
         if let Some(tag) = attributes.tag {
             log::info!("validating `PipelineLayout` `{tag}`");
         }
-        let shaders: ArrayVec<&Shader, 3> = attributes.ty
+        let shaders: ArrayVec<&ShaderStage, 3> = attributes.ty
             .shaders()
             .collect();
         let mut resource_count = 0;
@@ -494,15 +525,15 @@ impl PipelineLayout {
                 forget(c);
             }
         );
-        static SHADER_STAGES: [ShaderStage; ShaderStage::VARIANT_COUNT] = [
-            ShaderStage::Vertex,
-            ShaderStage::Fragment,
-            ShaderStage::Compute,
-            ShaderStage::TaskEXT,
-            ShaderStage::MeshEXT,
+        static SHADER_STAGES: [ExecutionModel; ExecutionModel::VARIANT_COUNT] = [
+            ExecutionModel::Vertex,
+            ExecutionModel::Fragment,
+            ExecutionModel::Compute,
+            ExecutionModel::TaskEXT,
+            ExecutionModel::MeshEXT,
         ];
         let mut descriptor_counts = [
-            [0u32; ShaderStage::VARIANT_COUNT];
+            [0u32; SHADER_STAGES.len()];
             DescriptorType::VARIANT_COUNT
         ];
         let mut total_inline_uniform_block_size = 0u32;
@@ -511,11 +542,11 @@ impl PipelineLayout {
             .limits
             .max_push_constants_size();
         for shader in &shaders {
-            if let Some(&pc) = shader.push_constant_range() {
+            if let Some(pc) = shader.push_constant_range() {
                 if !pc.offset.is_multiple_of(4) {
                     Err(PipelineLayoutError::InvalidPushConstantOffset {
                         offset: pc.offset,
-                        stage: shader.shader_stage(),
+                        stage: shader.entry_point().exec_model,
                     })?
                 }
                 if pc.size == 0 ||
@@ -523,7 +554,7 @@ impl PipelineLayout {
                 {
                     Err(PipelineLayoutError::InvalidPushConstantSize {
                         size: pc.size,
-                        stage: shader.shader_stage(),
+                        stage: shader.entry_point().exec_model,
                     })?
                 }
                 if pc.offset + pc.size > max_push_constant_size {
@@ -531,7 +562,7 @@ impl PipelineLayout {
                         offset: pc.offset,
                         size: pc.size,
                         max_size: max_push_constant_size,
-                        stage: shader.shader_stage(),
+                        stage: shader.entry_point().exec_model,
                     })?
                 }
                 vecs.1.push(pc);
@@ -620,11 +651,11 @@ impl PipelineLayout {
                         },
                     }
                 }
-                descriptor_counts[resource.ty as usize][resource.shader_stage as usize] += 1;
+                descriptor_counts[resource.ty as usize][resource.exec_model as usize] += 1;
                 vecs.0.push(resource);
             }
         }
-        let mut per_stage_counts = [0u32; ShaderStage::VARIANT_COUNT];
+        let mut per_stage_counts = [0u32; ExecutionModel::VARIANT_COUNT];
         for counts in descriptor_counts.into_iter() {
             for (i, count) in counts.into_iter().enumerate() {
                 per_stage_counts[i] += count;
@@ -710,7 +741,7 @@ impl PipelineLayout {
         ] {
             let max_per_stage = max_per_stage(limits);
             let max_all = max_all(limits);
-            let mut per_stage_counts = [0u32; ShaderStage::VARIANT_COUNT];
+            let mut per_stage_counts = [0u32; ExecutionModel::VARIANT_COUNT];
             for &ty in types {
                 for (i, count) in descriptor_counts[ty as usize]
                     .into_iter()
@@ -808,7 +839,7 @@ impl PipelineLayout {
                     binding: r.binding,
                     descriptor_type: r.ty.into(),
                     descriptor_count,
-                    stage_flags: r.shader_stage.into(),
+                    stage_flags: r.exec_model.into(),
                     ..Default::default()
                 });
             }
@@ -840,7 +871,7 @@ impl PipelineLayout {
             tmp_allocator
         ).unwrap();
         pcs.extend(vecs.1.iter().map(|pc| vk::PushConstantRange {
-            stage_flags: pc.shader_stage.into(),
+            stage_flags: pc.exec_model.into(),
             offset: pc.offset,
             size: pc.size,
         }));
@@ -864,7 +895,7 @@ impl PipelineLayout {
                 device,
                 ref_count: AtomicU64::new(1),
                 ty: attributes.ty,
-                handle: Mutex::new(handle),
+                handle,
                 resources: NonNull::slice_from_raw_parts(
                     resources,
                     vecs.0.len() as usize,
@@ -940,6 +971,13 @@ impl PipelineLayout {
         unsafe {
             self.inner().push_constants
                 .as_ref()
+        }
+    }
+
+    #[inline]
+    pub(crate) fn handle(&self) -> vk::PipelineLayout {
+        unsafe {
+            self.inner().handle
         }
     }
 }

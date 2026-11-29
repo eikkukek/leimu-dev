@@ -15,7 +15,7 @@ use tuhka::vk;
 
 use crate::*;
 
-use error::*;
+use errors::*;
 
 pub(crate) use feature::*;
 pub(crate) use context::*;
@@ -44,7 +44,7 @@ pub mod vk_12 {
 
     #[inline]
     pub(crate) fn timeline_semaphore() -> DeviceFeature {
-        const NAME: FeatureName<()> = FeatureName::new("timeline_semaphore");
+        static NAME: FeatureName<()> = FeatureName::new("timeline_semaphore");
         feature(
             |ctx| {
                 let features = ctx.get_vulkan_12_features();
@@ -67,7 +67,7 @@ pub mod vk_12 {
 
     #[inline]
     pub(crate) fn separate_depth_stencil_layouts() -> DeviceFeature {
-        const NAME: FeatureName<()> = FeatureName::new("separate_depth_stencil_layouts");
+        static NAME: FeatureName<()> = FeatureName::new("separate_depth_stencil_layouts");
         feature(
             |ctx| {
                 let features = ctx.get_vulkan_12_features();
@@ -92,7 +92,7 @@ pub mod vk_12 {
 /// Core Vulkan 1.3 [`features`][Features].
 pub mod vk_13 {
 
-    use crate::PipelineStateKind;
+    use crate::DynamicState;
 
     use super::*;
 
@@ -244,7 +244,7 @@ pub mod vk_13 {
                         ::default();
                     ctx.get_physical_device_features(&mut features);
                     if features.extended_dynamic_state == 0 {
-                        Err(err!("required feature `vk_13::exteded_dynamic_state` not supported"))
+                        Err(err!("required feature `vk_13::extended_dynamic_state` not supported"))
                     } else {
                         Ok(())
                     }
@@ -261,28 +261,58 @@ pub mod vk_13 {
                 }
                 ctx.add_supported_enums([
                     // base
-                    PipelineStateKind::LineWidth,
-                    PipelineStateKind::DepthBias,
-                    PipelineStateKind::BlendConstants,
-                    PipelineStateKind::DepthBounds,
-                    PipelineStateKind::StencilCompareMask,
-                    PipelineStateKind::StencilWriteMask,
-                    PipelineStateKind::StencilReference,
+                    DynamicState::LineWidth,
+                    DynamicState::DepthBias,
+                    DynamicState::BlendConstants,
+                    DynamicState::DepthBounds,
+                    DynamicState::StencilCompareMask,
+                    DynamicState::StencilWriteMask,
+                    DynamicState::StencilReference,
                     // extended_dynamic_state
-                    PipelineStateKind::CullMode,
-                    PipelineStateKind::DepthBoundsTestEnable,
-                    PipelineStateKind::DepthCompareOp,
-                    PipelineStateKind::DepthTestEnable,
-                    PipelineStateKind::DepthWriteEnable,
-                    PipelineStateKind::FrontFace,
-                    PipelineStateKind::PrimitiveTopology,
-                    PipelineStateKind::StencilOp,
-                    PipelineStateKind::StencilTestEnable,
-                    PipelineStateKind::VertexInputBindingStride,
+                    DynamicState::CullMode,
+                    DynamicState::DepthBoundsTestEnable,
+                    DynamicState::DepthCompareOp,
+                    DynamicState::DepthTestEnable,
+                    DynamicState::DepthWriteEnable,
+                    DynamicState::FrontFace,
+                    DynamicState::PrimitiveTopology,
+                    DynamicState::StencilOp,
+                    DynamicState::StencilTestEnable,
+                    DynamicState::VertexInputBindingStride,
                 ]);
                 Some(())
             },
             NAME,
+        )
+    }
+
+    pub(crate) fn pipeline_creation_cache_control() -> DeviceFeature {
+        use tuhka::ext;
+        static NAME: FeatureName<()> = FeatureName::new("pipeline_creation_cache_control");
+        feature(
+            |ctx| {
+                if ctx.api_version() < VULKAN_API_VERSION_1_3 {
+                    ctx.add_required_extension(ext::pipeline_creation_cache_control::NAME)?;
+                }
+                let features = ctx.get_features::<vk::PhysicalDevicePipelineCreationCacheControlFeatures>();
+                if features.pipeline_creation_cache_control == 0 {
+                    Err(err!("required feature `vk_13::pipeline_creation_cache_control` not supported"))?
+                }
+                Ok(())
+            },
+            |ctx| {
+                if ctx.api_version() < VULKAN_API_VERSION_1_3 {
+                    ctx.set_features(|features: vk::PhysicalDevicePipelineCreationCacheControlFeatures| {
+                        features.pipeline_creation_cache_control(true)
+                    });
+                } else {
+                    ctx.set_features(|features: vk::PhysicalDeviceVulkan13Features| {
+                        features.pipeline_creation_cache_control(true)
+                    });
+                }
+                Some(())
+            },
+            NAME
         )
     }
 }
@@ -335,6 +365,7 @@ pub(crate) fn core_features() -> impl IntoIterator<Item = DeviceFeature> {
         vk_13::copy_commands2(),
         vk_13::extended_dynamic_state(),
         vk_13::maintenance4::new(),
+        vk_13::pipeline_creation_cache_control(),
         vk_14::line_rasterization_required()
     ]
 }

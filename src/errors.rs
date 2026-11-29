@@ -218,6 +218,8 @@ pub(super) mod prelude {
             /// The error message.
             message: Option<String>,
         },
+        /// Indicates that `vkCreateShaderModule` failed.
+        VulkanError(tuhka::vk::Result),
     }
     impl From<spirv_tools::Error> for ShaderValidationError {
         #[inline]
@@ -246,16 +248,22 @@ pub(super) mod prelude {
                         write!(f, "SPIR-V capability {capability:?} not supported")
                     }
                 },
+                Self::VulkanError(_) => write!(f, "`vkCreateShaderModule` failed"),
             }
         }
     }
-    impl error::Error for ShaderValidationError {}
+    impl error::Error for ShaderValidationError {
+        #[inline]
+        fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+            __variant_some!(Self::VulkanError = self)
+        }
+    }
 
     /// A reflection error returned by [`ShaderModule::in_entry_point`].
     #[derive(Debug)]
     pub enum ShaderReflectError {
         /// Indicates that the entry point was not found.
-        EntryPointNotFound(ShaderStage, String),
+        EntryPointNotFound(EntryPoint<String>),
         /// Indicates a general reflection error.
         ReflectError(spirv::reflect::ReflectError),
         /// Indicates that a descriptor set was not found for a resource.
@@ -267,9 +275,9 @@ pub(super) mod prelude {
         /// Indicates that a shader has a different shader stage from what was expected.
         MismatchedShaderStage {
             /// The expected shader stage.
-            expected: ShaderStage,
+            expected: ExecutionModel,
             /// The shader stage of the shader.
-            found: ShaderStage,
+            found: ExecutionModel,
         },
         /// Indicates that the [`TaskEXT`] shader stage was used, but the [`vk_ext::task_shader`]
         /// feature is not enabled.
@@ -281,13 +289,30 @@ pub(super) mod prelude {
         ///
         /// [`MeshEXT`]: ShaderStage::MeshEXT
         MeshShaderNotEnabled,
+        /// Indicates that a `spec_id` is duplicated within specialization entries.
+        SpecEntryDuplicates {
+            /// The duplicate specialization id.
+            spec_id: u32,
+        },
+        /// Indicates that the [`ScalarType`] of a specialization constant is mismatched.
+        MismatchedSpecScalarType {
+            /// The expected scalar type.
+            expected: ScalarType,
+            /// The found scalar type.
+            found: ScalarType,
+        },
+        /// Indicates that input variables have overlapping locations.
+        InputLocationOverlap {
+            /// The duplicate location.
+            duplicate_location: u32,
+        },
     }
     impl_into_error!(ShaderReflectError, "shader reflection failed");
     impl Display for ShaderReflectError {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                Self::EntryPointNotFound(stage, name) => {
-                    write!(f, "entry point with shader stage {stage:?} and name {name} not found")
+                Self::EntryPointNotFound(entry_point) => {
+                    write!(f, "entry point {entry_point:?} not found")
                 },
                 Self::ReflectError(_) => {
                     write!(f, "reflection error")
@@ -309,6 +334,21 @@ pub(super) mod prelude {
                 },
                 Self::MeshShaderNotEnabled => {
                     write!(f, "mesh shaders are used, but the `vk_ext::mesh_shader` feature is not enabled")
+                },
+                Self::SpecEntryDuplicates { spec_id } => {
+                    write!(f, "`spec_id` `{spec_id}` duplicated within `specialization_entries`")
+                },
+                Self::MismatchedSpecScalarType {
+                    expected,
+                    found,
+                } => {
+                    write!(f,
+                        "mismatched spec constant scalar type: the expected type is `{:?}`, but the found type is `{:?}`",
+                        expected, found,
+                    )
+                },
+                Self::InputLocationOverlap { duplicate_location } => {
+                    write!(f, "`Input` variable has a duplicate location `{duplicate_location}`")
                 },
             }
         }
@@ -352,7 +392,7 @@ pub(super) mod prelude {
         TooManyDescriptorsInStage {
             count: u32,
             max_count: u32,
-            stage: ShaderStage,
+            stage: ExecutionModel,
             descriptor_types: &'static [DescriptorType],
         },
         MaxInlineUniformTotalSizeExceeded {
@@ -362,21 +402,21 @@ pub(super) mod prelude {
         TooManyResourcesInStage {
             count: u32,
             max_count: u32,
-            stage: ShaderStage,
+            stage: ExecutionModel,
         },
         InvalidPushConstantOffset {
             offset: u32,
-            stage: ShaderStage,
+            stage: ExecutionModel,
         },
         InvalidPushConstantSize {
             size: u32,
-            stage: ShaderStage,
+            stage: ExecutionModel,
         },
         PushConstantOutOfRange {
             offset: u32,
             size: u32,
             max_size: u32,
-            stage: ShaderStage,
+            stage: ExecutionModel,
         },
         PushDescriptorNotEnabled,
         TooManyPushDescriptors {
@@ -468,6 +508,87 @@ pub(super) mod prelude {
         #[inline]
         fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
             __variant_some!(Self::Internal = self)
+        }
+    }
+   
+    /// An error returned by [`Device::create_vertex_pipeline`].
+    #[derive(Debug)]
+    pub enum VertexPipelineError {
+        /// Indicates that the pipeline layout type is not [vertex].
+        ///
+        /// [vertex]: PipelineLayoutType::vertex
+        MismatchedPipelineLayoutType,
+        /// Indicates an error in validating [pipeline states].
+        ///
+        /// [pipeline states]: VertexPipelineAttributes::initial_state
+        StateValidationFailed(DynamicState, Error),
+        /// Indicates that [`ShaderSubgroupSizeControl`] is used without enabling
+        /// [`vk_13::subgroup_size_control`].
+        ShaderSubgroupSizeControlWithoutFeature,
+        /// Indicates that [`ShaderSubgroupSizeControl::Required`] is used, which is not supported
+        /// for [`VertexPipeline`].
+        UnsupportedRequiredSubgroupSize,
+        /// Indicates that a pipeline state's [kind] cannot be dynamic on the [Device].
+        ///
+        /// [kind]: PipelineStateObject::KIND
+        DynamicStateNotSupported {
+            /// The [`DynamicState`] that is not supported.
+            kind: DynamicState,
+        },
+        /// Indicates that `min_sample_shading` is `Some`, but the [`vk_10::sample_rate_shading`]
+        /// feature is not enabled.
+        SampleRateShadingNotEnabled,
+        /// Indicates that `min_sample_shading` is not in the range `0.0..=1.0`.
+        MinSampleShadingNotInRange(f32),
+        /// Indicates that `vkCreateGraphicsPipelines` failed.
+        VulkanError(tuhka::vk::Result),
+    }
+
+    impl Display for VertexPipelineError {
+
+        #[inline]
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::MismatchedPipelineLayoutType =>
+                    write!(f, "`pipeline_layout` is not a vertex pipeline layout"),
+                Self::StateValidationFailed(kind, _) => {
+                    write!(f, "failed to validate pipeline state `{kind:?}`")
+                },
+                Self::ShaderSubgroupSizeControlWithoutFeature => {
+                    write!(f, "`ShaderSubgroupSizeControl` used, but the `vk_13::subgroup_size_control` feature is not enabled")
+                },
+                Self::UnsupportedRequiredSubgroupSize => {
+                    write!(f, "`ShaderSubgroupSizeControl::Required` used for vertex pipeline")
+                },
+                Self::DynamicStateNotSupported {
+                    kind,
+                } => {
+                    write!(f, "pipeline state `{kind:?}` can't be dynamic in the `Device`")
+                },
+                Self::SampleRateShadingNotEnabled => {
+                    write!(f,
+                        "`min_sample_shading` is `Some`, but the `vk_10::sample_rate_shading` feature is not enabled",
+                    )
+                },
+                Self::MinSampleShadingNotInRange(shading) => {
+                    write!(f, "`min_sample_shading` `{shading}` is not in the range `0.0..=1.0")
+                },
+                Self::VulkanError(_) => {
+                    write!(f, "failed to create `vkCreateGraphicsPipelines` failed")
+                },
+            }
+        }
+    }
+
+    impl error::Error for VertexPipelineError {
+
+        #[inline]
+        fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+            match self {
+                Self::StateValidationFailed(_, err) => Some(err),
+                Self::VulkanError(err) => Some(err),
+                _ => None,
+            }
         }
     }
 }

@@ -6919,6 +6919,139 @@ pub mod vk_13 {
             )
         }
     }
+    #[doc = "Allows pipelines to [control shader subgroup size]."]
+    #[doc = ""]
+    #[doc = "[control shader subgroup size]: ShaderSubgroupSizeControl"]
+    pub mod subgroup_size_control {
+        use super::*;
+        #[doc = r" Properties of this feature."]
+        pub struct Properties {
+            #[doc = "The minimum subgroup size supported by this [Device]."]
+            pub min_subgroup_size: u32,
+            #[doc = "The maximum subgroup size supported by this [Device]."]
+            pub max_subgroup_size: u32,
+            #[doc = "The bitmask of shader stages, which support [`Required`] subgroup sizes."]
+            #[doc = ""]
+            #[doc = "[`Required`]: ShaderSubgroupSizeControl::Required"]
+            pub required_subgroup_size_stages: ShaderStageFlags,
+        }
+        impl From<vk::PhysicalDeviceSubgroupSizeControlProperties<'static>> for Properties {
+            #[inline]
+            fn from(value: vk::PhysicalDeviceSubgroupSizeControlProperties<'static>) -> Self {
+                Self {
+                    min_subgroup_size: value.min_subgroup_size,
+                    max_subgroup_size: value.max_subgroup_size,
+                    required_subgroup_size_stages: value.required_subgroup_size_stages.into(),
+                }
+            }
+        }
+        #[doc = r" The name of this feature."]
+        pub static NAME: FeatureName<Properties> =
+            FeatureName::new(stringify!(subgroup_size_control));
+        #[doc = r" Enables this feature and requires for it to be supported."]
+        pub fn require() -> DeviceFeature {
+            feature(
+                |ctx| {
+                    if ctx.api_version() < VULKAN_API_VERSION_1_3 {
+                        ctx.add_required_extension(tuhka::ext::subgroup_size_control::NAME)?;
+                        let features =
+                            ctx.get_features::<vk::PhysicalDeviceSubgroupSizeControlFeatures>();
+                        if features.subgroup_size_control == 0 {
+                            Err(err!(
+                                "`{}` not supported",
+                                stringify!(vk_13::subgroup_size_control),
+                            ))?
+                        }
+                    } else {
+                        let features = ctx.get_features::<vk::PhysicalDeviceVulkan13Features>();
+                        if features.subgroup_size_control == 0 {
+                            Err(err!(
+                                "`{}` not supported",
+                                stringify!(vk_13::subgroup_size_control),
+                            ))?
+                        }
+                    }
+                    Ok(())
+                },
+                |ctx| {
+                    if ctx.api_version() < VULKAN_API_VERSION_1_3 {
+                        ctx.set_features::<vk::PhysicalDeviceSubgroupSizeControlFeatures, _>(
+                            |features| features.subgroup_size_control(true),
+                        );
+                    } else {
+                        ctx.set_features::<vk::PhysicalDeviceVulkan13Features, _>(|features| {
+                            features.subgroup_size_control(true)
+                        });
+                    }
+                    let mut properties = vk::PhysicalDeviceSubgroupSizeControlProperties::default();
+                    ctx.get_physical_device_properties(&mut properties);
+                    Some(Properties::from(properties))
+                },
+                NAME,
+            )
+        }
+        #[doc = r" Tries to enable this feature, but will only warn if it is not supported."]
+        pub fn enable() -> DeviceFeature {
+            use crate::sync::{
+                atomic::{self, AtomicBool},
+                Arc,
+            };
+            let enable = Arc::new(AtomicBool::new(false));
+            let supported_enable = enable.clone();
+            feature(
+                move |ctx| {
+                    if ctx.api_version() < VULKAN_API_VERSION_1_3 {
+                        if !ctx.add_optional_extension(tuhka::ext::subgroup_size_control::NAME) {
+                            log::warn!(
+                                "`{}` not supported",
+                                stringify!(vk_13::subgroup_size_control)
+                            );
+                            return Ok(());
+                        }
+                        let features =
+                            ctx.get_features::<vk::PhysicalDeviceSubgroupSizeControlFeatures>();
+                        if features.subgroup_size_control == 0 {
+                            log::warn!(
+                                "`{}` not supported",
+                                stringify!(vk_13::subgroup_size_control)
+                            )
+                        } else {
+                            enable.store(true, atomic::Ordering::Release);
+                        }
+                    } else {
+                        let features = ctx.get_features::<vk::PhysicalDeviceVulkan13Features>();
+                        if features.subgroup_size_control == 0 {
+                            log::warn!(
+                                "`{}` not supported",
+                                stringify!(vk_13::subgroup_size_control)
+                            )
+                        } else {
+                            enable.store(true, atomic::Ordering::Release);
+                        }
+                    }
+                    Ok(())
+                },
+                move |ctx| {
+                    if !supported_enable.load(atomic::Ordering::Acquire) {
+                        return None;
+                    }
+                    if ctx.api_version() < VULKAN_API_VERSION_1_3 {
+                        ctx.set_features::<vk::PhysicalDeviceSubgroupSizeControlFeatures, _>(
+                            |features| features.subgroup_size_control(true),
+                        );
+                    } else {
+                        ctx.set_features::<vk::PhysicalDeviceVulkan13Features, _>(|features| {
+                            features.subgroup_size_control(true)
+                        });
+                    }
+                    let mut properties = vk::PhysicalDeviceSubgroupSizeControlProperties::default();
+                    ctx.get_physical_device_properties(&mut properties);
+                    Some(Properties::from(properties))
+                },
+                NAME,
+            )
+        }
+    }
 }
 #[doc = "Core Vulkan 1.4 [`features`][Features]."]
 pub mod vk_14 {
@@ -9049,7 +9182,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::LogicOp]);
+                    ctx.add_supported_enums([DynamicState::LogicOp]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state2_fn(device))
                     }))
@@ -9081,188 +9214,9 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::LogicOp]);
+                    ctx.add_supported_enums([DynamicState::LogicOp]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state2_fn(device))
-                    }))
-                },
-                NAME,
-            )
-        }
-    }
-    #[doc = "Allows the [`PatchControlPoints`] pipeline state to be dynamic"]
-    #[doc = ""]
-    #[doc = "[`PatchControlPoints`]: pipeline_state::PatchControlPoints"]
-    pub mod extended_dynamic_state2_patch_control_points {
-        use super::*;
-        #[doc = r" An opaque handle to a the associated functions of this feature."]
-        pub struct Functions<'a>(ExtendedDynamicState2Fn<'a>);
-        #[repr(transparent)]
-        pub(crate) struct Fns<'a>(<ExtendedDynamicState2Fn<'a> as DeviceFunctionsGet<'a>>::Fn);
-        impl<'a> Fns<'a> {
-            #[inline]
-            pub(crate) unsafe fn cmd_set_patch_control_points(
-                &self,
-                command_buffer: vk::CommandBuffer,
-                patch_control_points: u32,
-            ) {
-                unsafe {
-                    self.0
-                        .cmd_set_patch_control_points(command_buffer, patch_control_points)
-                }
-            }
-        }
-        impl DeviceFunctions for Functions<'_> {
-            type Get<'a> = Functions<'a>;
-        }
-        impl<'a> DeviceFunctionsGet<'a> for Functions<'a> {
-            type Fn = Fns<'a>;
-            fn get(self) -> sync::MappedRwLockReadGuard<'a, Self::Fn> {
-                let f = self.0.get();
-                sync::MappedRwLockReadGuard::map(f, |fns| unsafe {
-                    ::core::mem::transmute::<
-                        &<ExtendedDynamicState2Fn<'a> as DeviceFunctionsGet<'a>>::Fn,
-                        &Fns,
-                    >(fns)
-                })
-            }
-        }
-        #[doc = r" The name of this feature."]
-        pub static NAME: FeatureName<ExtensionFunctions<Functions>> =
-            FeatureName::new(stringify!(extended_dynamic_state2_patch_control_points));
-        #[doc = r" Enables this feature and requires for it to be supported."]
-        pub fn require() -> DeviceFeature {
-            feature(
-                |ctx| {
-                    ctx.add_required_extension(tuhka::ext::extended_dynamic_state2::NAME)?;
-                    Ok(())
-                },
-                |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::PatchControlPoints]);
-                    Some(ExtensionFunctions::<Functions>(|device| {
-                        Functions(get_extended_dynamic_state2_fn(device))
-                    }))
-                },
-                NAME,
-            )
-        }
-        #[doc = r" Tries to enable this feature, but will only warn if it is not supported."]
-        pub fn enable() -> DeviceFeature {
-            use crate::sync::{
-                atomic::{self, AtomicBool},
-                Arc,
-            };
-            let enable = Arc::new(AtomicBool::new(false));
-            let supported_enable = enable.clone();
-            feature(
-                move |ctx| {
-                    if !ctx.add_optional_extension(tuhka::ext::extended_dynamic_state2::NAME) {
-                        log::warn!(
-                            "`{}` not supported",
-                            stringify!(vk_ext::extended_dynamic_state2_patch_control_points)
-                        );
-                        return Ok(());
-                    }
-                    enable.store(true, atomic::Ordering::Release);
-                    Ok(())
-                },
-                move |ctx| {
-                    if !supported_enable.load(atomic::Ordering::Acquire) {
-                        return None;
-                    }
-                    ctx.add_supported_enums([PipelineStateKind::PatchControlPoints]);
-                    Some(ExtensionFunctions::<Functions>(|device| {
-                        Functions(get_extended_dynamic_state2_fn(device))
-                    }))
-                },
-                NAME,
-            )
-        }
-    }
-    #[doc = "Allows the [`TessellationDomainOrigin`] pipeline state to be dynamic"]
-    #[doc = ""]
-    #[doc = "[`TessellationDomainOrigin`]: pipeline_state::TessellationDomainOrigin"]
-    pub mod extended_dynamic_state3_tessellation_doman_origin {
-        use super::*;
-        #[doc = r" An opaque handle to a the associated functions of this feature."]
-        pub struct Functions<'a>(ExtendedDynamicState3Fn<'a>);
-        #[repr(transparent)]
-        pub(crate) struct Fns<'a>(<ExtendedDynamicState3Fn<'a> as DeviceFunctionsGet<'a>>::Fn);
-        impl<'a> Fns<'a> {
-            #[inline]
-            pub(crate) unsafe fn cmd_set_tessellation_domain_origin(
-                &self,
-                command_buffer: vk::CommandBuffer,
-                domain_origin: vk::TessellationDomainOrigin,
-            ) {
-                unsafe {
-                    self.0
-                        .cmd_set_tessellation_domain_origin(command_buffer, domain_origin)
-                }
-            }
-        }
-        impl DeviceFunctions for Functions<'_> {
-            type Get<'a> = Functions<'a>;
-        }
-        impl<'a> DeviceFunctionsGet<'a> for Functions<'a> {
-            type Fn = Fns<'a>;
-            fn get(self) -> sync::MappedRwLockReadGuard<'a, Self::Fn> {
-                let f = self.0.get();
-                sync::MappedRwLockReadGuard::map(f, |fns| unsafe {
-                    ::core::mem::transmute::<
-                        &<ExtendedDynamicState3Fn<'a> as DeviceFunctionsGet<'a>>::Fn,
-                        &Fns,
-                    >(fns)
-                })
-            }
-        }
-        #[doc = r" The name of this feature."]
-        pub static NAME: FeatureName<ExtensionFunctions<Functions>> = FeatureName::new(stringify!(
-            extended_dynamic_state3_tessellation_doman_origin
-        ));
-        #[doc = r" Enables this feature and requires for it to be supported."]
-        pub fn require() -> DeviceFeature {
-            feature(
-                |ctx| {
-                    ctx.add_required_extension(tuhka::ext::extended_dynamic_state3::NAME)?;
-                    Ok(())
-                },
-                |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::TessellationDomainOrigin]);
-                    Some(ExtensionFunctions::<Functions>(|device| {
-                        Functions(get_extended_dynamic_state3_fn(device))
-                    }))
-                },
-                NAME,
-            )
-        }
-        #[doc = r" Tries to enable this feature, but will only warn if it is not supported."]
-        pub fn enable() -> DeviceFeature {
-            use crate::sync::{
-                atomic::{self, AtomicBool},
-                Arc,
-            };
-            let enable = Arc::new(AtomicBool::new(false));
-            let supported_enable = enable.clone();
-            feature(
-                move |ctx| {
-                    if !ctx.add_optional_extension(tuhka::ext::extended_dynamic_state3::NAME) {
-                        log::warn!(
-                            "`{}` not supported",
-                            stringify!(vk_ext::extended_dynamic_state3_tessellation_doman_origin)
-                        );
-                        return Ok(());
-                    }
-                    enable.store(true, atomic::Ordering::Release);
-                    Ok(())
-                },
-                move |ctx| {
-                    if !supported_enable.load(atomic::Ordering::Acquire) {
-                        return None;
-                    }
-                    ctx.add_supported_enums([PipelineStateKind::TessellationDomainOrigin]);
-                    Some(ExtensionFunctions::<Functions>(|device| {
-                        Functions(get_extended_dynamic_state3_fn(device))
                     }))
                 },
                 NAME,
@@ -9317,7 +9271,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::DepthClampEnable]);
+                    ctx.add_supported_enums([DynamicState::DepthClampEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9349,7 +9303,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::DepthClampEnable]);
+                    ctx.add_supported_enums([DynamicState::DepthClampEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9403,7 +9357,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::PolygonMode]);
+                    ctx.add_supported_enums([DynamicState::PolygonMode]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9435,7 +9389,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::PolygonMode]);
+                    ctx.add_supported_enums([DynamicState::PolygonMode]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9492,7 +9446,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::RasterizationSamples]);
+                    ctx.add_supported_enums([DynamicState::RasterizationSamples]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9524,7 +9478,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::RasterizationSamples]);
+                    ctx.add_supported_enums([DynamicState::RasterizationSamples]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9582,7 +9536,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::SampleMask]);
+                    ctx.add_supported_enums([DynamicState::SampleMask]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9614,7 +9568,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::SampleMask]);
+                    ctx.add_supported_enums([DynamicState::SampleMask]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9671,7 +9625,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::AlphaToCoverageEnable]);
+                    ctx.add_supported_enums([DynamicState::AlphaToCoverageEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9703,7 +9657,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::AlphaToCoverageEnable]);
+                    ctx.add_supported_enums([DynamicState::AlphaToCoverageEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9760,7 +9714,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::AlphaToOneEnable]);
+                    ctx.add_supported_enums([DynamicState::AlphaToOneEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9792,7 +9746,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::AlphaToOneEnable]);
+                    ctx.add_supported_enums([DynamicState::AlphaToOneEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9849,7 +9803,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::LogicOpEnable]);
+                    ctx.add_supported_enums([DynamicState::LogicOpEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9881,7 +9835,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::LogicOpEnable]);
+                    ctx.add_supported_enums([DynamicState::LogicOpEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9942,7 +9896,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::ColorBlendEnable]);
+                    ctx.add_supported_enums([DynamicState::ColorBlendEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9974,7 +9928,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::ColorBlendEnable]);
+                    ctx.add_supported_enums([DynamicState::ColorBlendEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -9983,9 +9937,9 @@ pub mod vk_ext {
             )
         }
     }
-    #[doc = "Allows the [`ColorBlendEquations`] pipeline state to be dynamic"]
+    #[doc = "Allows the [`ColorBlendEquation`] pipeline state to be dynamic"]
     #[doc = ""]
-    #[doc = "[`ColorBlendEquations`]: pipeline_state::ColorBlendEquations"]
+    #[doc = "[`ColorBlendEquation`]: pipeline_state::ColorBlendEquation"]
     pub mod extended_dynamic_state3_color_blend_equation {
         use super::*;
         #[doc = r" An opaque handle to a the associated functions of this feature."]
@@ -10035,7 +9989,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::ColorBlendEquations]);
+                    ctx.add_supported_enums([DynamicState::ColorBlendEquation]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10067,7 +10021,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::ColorBlendEquations]);
+                    ctx.add_supported_enums([DynamicState::ColorBlendEquation]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10128,7 +10082,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::ColorWriteMask]);
+                    ctx.add_supported_enums([DynamicState::ColorWriteMask]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10160,7 +10114,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::ColorWriteMask]);
+                    ctx.add_supported_enums([DynamicState::ColorWriteMask]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10217,7 +10171,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::LineRasterizationMode]);
+                    ctx.add_supported_enums([DynamicState::LineRasterizationMode]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10249,7 +10203,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::LineRasterizationMode]);
+                    ctx.add_supported_enums([DynamicState::LineRasterizationMode]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10306,7 +10260,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::LineStippleEnable]);
+                    ctx.add_supported_enums([DynamicState::LineStippleEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10338,7 +10292,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::LineStippleEnable]);
+                    ctx.add_supported_enums([DynamicState::LineStippleEnable]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_extended_dynamic_state3_fn(device))
                     }))
@@ -10399,7 +10353,7 @@ pub mod vk_ext {
                     Ok(())
                 },
                 |ctx| {
-                    ctx.add_supported_enums([PipelineStateKind::VertexInput]);
+                    ctx.add_supported_enums([DynamicState::VertexInput]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_vertex_input_dynamic_state_fn(device))
                     }))
@@ -10431,7 +10385,7 @@ pub mod vk_ext {
                     if !supported_enable.load(atomic::Ordering::Acquire) {
                         return None;
                     }
-                    ctx.add_supported_enums([PipelineStateKind::VertexInput]);
+                    ctx.add_supported_enums([DynamicState::VertexInput]);
                     Some(ExtensionFunctions::<Functions>(|device| {
                         Functions(get_vertex_input_dynamic_state_fn(device))
                     }))

@@ -11,8 +11,8 @@ use core::{
 };
 
 use crate::mem::alloc_vec::{self, Vec32};
-
 use crate::__impl_slice_eq;
+use crate::AnyAllocator;
 
 pub use traits::*;
 pub use iter::*;
@@ -53,17 +53,24 @@ pub use iter::*;
 #[derive(Clone, Hash)]
 pub struct Sorted<T>
 {
-    data: Vec32<SortByKeyWrap<T>>,
+    data: Vec32<SortByKeyWrap<T>, AnyAllocator>,
 }
 
-impl<T> Sorted<T>
-{
+impl<T> Sorted<T> {
+
 
     /// Creates an empty slice.
     #[inline]
     pub fn new() -> Self {
         Self {
-            data: Vec32::new(),
+            data: Vec32::new_in(AnyAllocator::Global),
+        }
+    }
+
+    #[inline]
+    pub fn new_in(alloc: AnyAllocator) -> Self {
+        Self {
+            data: Vec32::new_in(alloc),
         }
     }
 
@@ -76,6 +83,11 @@ impl<T> Sorted<T>
                 self.data.len() as usize,
             )
         }
+    }
+
+    #[inline]
+    pub fn len(&self) -> u32 {
+        self.data.len()
     }
 }
 
@@ -150,11 +162,12 @@ impl<T> IntoIterator for Sorted<T> {
     }
 }
 
-impl<T> Default for Sorted<T> {
+impl<T> Default for Sorted<T>
+{
 
     #[inline]
     fn default() -> Self {
-        Self::new()
+        Self::new_in(AnyAllocator::Global)
     }
 }
 __impl_slice_eq! {
@@ -231,9 +244,33 @@ impl<A> FromIterator<A> for Sorted<A>
 
     #[inline]
     fn from_iter<T: IntoIterator<Item = A>>(iter: T) -> Self {
-        let mut sorted = Self::new();
+        let mut sorted = Self::new_in(AnyAllocator::Global);
         sorted.extend(iter);
         sorted
+    }
+}
+
+impl<A> leimu_mem::iter::FromIteratorIn<A> for Sorted<A>
+    where
+        A: SortByKey,
+{
+
+    type Alloc = AnyAllocator;
+
+    fn from_iter_in<I>(
+        iter: I,
+        alloc: Self::Alloc,
+    ) -> Result<Self, leimu_mem::iter::FromIteratorInError>
+        where
+            I: IntoIterator<Item = A>,
+            I::IntoIter: ExactSizeIterator
+    {
+        let iter = iter.into_iter();
+        let mut data = Vec32::new_in(alloc);
+        data.reserve_exact(iter.len() as u32);
+        data.extend(iter.map(SortByKeyWrap));
+        data.sort_unstable();
+        Ok(Self { data })
     }
 }
 
@@ -257,5 +294,20 @@ impl<T> Debug for Sorted<T>
 macro_rules! sorted {
     [$($elem:expr),* $(,)?] => {
         $crate::Sorted::from_iter([$($elem),*])
+    }
+}
+
+/// A macro for creating a [`Sorted`] collection in [`AnyAllocator`].
+///
+/// # Example
+/// ``` rust
+/// use leimu::AnyAllocator;
+/// let sorted = leimu::sorted_in!([4, 3, 2, 1] in AnyAllocator::Global);
+/// assert_eq!(sorted, [1, 2, 3, 4]);
+/// ```
+#[macro_export]
+macro_rules! sorted_in {
+    ([$($elem:expr),* $(,)?] in $alloc:expr) => {
+        $crate::Sorted::from_iter_in([$($elem),*], $alloc)
     }
 }

@@ -195,6 +195,8 @@ unsafe impl NoUninit for ResolveModeFlags {}
 __bitflags_display!(ResolveModeFlags);
 bitflags! {
     /// Specifies color components to write to the framebuffer.
+    ///
+    /// The default value is [`Self::RGBA`].
     #[repr(transparent)]
     #[derive(Clone, Copy, ByteEq, ByteHash, Debug)]
     pub struct ColorComponents: Flags32 {
@@ -213,10 +215,24 @@ impl ColorComponents {
     /// Specifies that no components are written to the color attachment.
     pub const NONE: Self = Self::empty();
     /// Specifies that all components are written to the color attachment.
+    ///
+    /// This is the default value.
     pub const RGBA: Self = Self::all();
+}
+impl Default for ColorComponents {
+    #[inline]
+    fn default() -> Self {
+        Self::RGBA
+    }
 }
 unsafe impl NoUninit for ColorComponents {}
 __bitflags_display!(ColorComponents);
+impl From<ColorComponents> for vk::ColorComponentFlags {
+    #[inline]
+    fn from(value: ColorComponents) -> Self {
+        Self::from_raw(value.bits())
+    }
+}
 bitflags! {
     /// A bitmask specifying [`Image`] aspects.
     #[repr(transparent)]

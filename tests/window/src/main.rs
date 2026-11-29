@@ -3,6 +3,7 @@ use leimu::{
     mem::arena::Arena,
     raw_window_handle::HasDisplayHandle,
     include_spirv,
+    pipeline_state,
 };
 
 use cwinit::{run_app, Event, winit};
@@ -25,9 +26,11 @@ fn main() -> Result<(), leimu::Error> {
             .find_suitable_gpus(leimu::DeviceAttributes {
                 required_features: leimu::Features::from_iter([
                     leimu::vk_khr::swapchain::require(),
-                    leimu::vk_core::scalar_block_layout::require(),
-                    leimu::vk_core::shader_buffer_int64_atomics::require(),
-                    leimu::vk_core::shader_int64::require(),
+                    leimu::vk_10::shader_int64::require(),
+                    leimu::vk_10::sample_rate_shading::require(),
+                    leimu::vk_12::scalar_block_layout::require(),
+                    leimu::vk_12::shader_buffer_int64_atomics::require(),
+                    leimu::vk_13::subgroup_size_control::require(),
                 ]),
             })?;
         let gpu = suitable_gpus.gpus()
@@ -56,36 +59,117 @@ fn main() -> Result<(), leimu::Error> {
             leimu::PipelineLayoutAttributes {
                 tag: Some("compute layout"),
                 ty: leimu::PipelineLayoutType
-                    ::compute((compute_module, "main"))?,
+                    ::compute(compute_module.create_stage(leimu::ShaderStageAttributes
+                        ::from_entry_point(leimu::EntryPoint::compute("main"))
+                    )?)?,
                 set_attributes: &[],
                 binding_attributes: &[],
             },
             None,
         ).describe_err("failed to create pipeline layout")?;
-        let _ = device.create_pipeline_layout(
+        let pipeline_layout = device.create_pipeline_layout(
             leimu::PipelineLayoutAttributes {
                 tag: Some("graphics layout"),
                 ty: leimu::PipelineLayoutType::vertex(
-                    (device.create_shader_module(
+                    device.create_shader_module(
                         leimu::ShaderModuleAttributes {
                             tag: None,
                             spirv: include_spirv!("../vert.spv"),
                         },
                         None
-                    )?, "main"),
-                    Some((device.create_shader_module(
+                    )?.create_stage(leimu::ShaderStageAttributes
+                        ::from_entry_point(leimu::EntryPoint::vertex("main"))
+                        .specialization_entries(&[
+                            leimu::SpecializationEntry {
+                                spec_id: 0,
+                                value: leimu::SpecializationValue::U32(2),
+                            },
+                        ]
+                    )
+                    )?,
+                    Some(device.create_shader_module(
                         leimu::ShaderModuleAttributes {
                             tag: None,
                             spirv: include_spirv!("../frag.spv")
                         },
                         None
-                    )?, "main"))
+                    )?.create_stage(leimu::ShaderStageAttributes
+                        ::from_entry_point(leimu::EntryPoint::fragment("main")))?,
+                    )
                 )?,
                 set_attributes: &[],
                 binding_attributes: &[]
             },
             None
         ).describe_err("failed to create graphics layout")?;
+        device.create_vertex_pipeline(
+            leimu::VertexPipelineAttributes {
+                tag: Some("vertex pipeline"),
+                vertex_stage_attributes: Some(leimu::ShaderStagePipelineAttributes {
+                    subgroup_size_control: Some(leimu::ShaderSubgroupSizeControl::Varying),
+                    ..Default::default()
+                }),
+                fragment_stage_attributes: Some(leimu::ShaderStagePipelineAttributes {
+                    subgroup_size_control: Some(leimu::ShaderSubgroupSizeControl::Varying),
+                    ..Default::default()
+                }),
+                render_formats: leimu::PipelineAttachmentFormats {
+                    view_mask: None,
+                    color: &[leimu::Format::R8g8b8a8_Srgb],
+                    ..Default::default()
+                },
+                initial_state: leimu::VertexPipelineState::default()
+                    .color_blend_equation(pipeline_state::ColorBlendEquation::new(
+                        &[leimu::ColorBlendEquation {
+                            src_color_blend_factor: leimu::BlendFactor::SrcAlpha,
+                            dst_color_blend_factor: leimu::BlendFactor::OneMinusSrcAlpha,
+                            color_blend_op: leimu::BlendOp::Add,
+                            src_alpha_blend_factor: leimu::BlendFactor::One,
+                            dst_alpha_blend_factor: leimu::BlendFactor::OneMinusSrcAlpha,
+                            alpha_blend_op: leimu::BlendOp::Add,
+                        }]
+                    ), false)
+                    .color_blend_enable(pipeline_state::ColorBlendEnable::new(&[true]),
+                        false
+                    ).color_write_mask(pipeline_state::ColorWriteMask::new(
+                        &[leimu::ColorComponents::RGBA]
+                    ), false).vertex_input(
+                        pipeline_state::VertexInput {
+                            bindings: leimu::sorted![leimu::VertexInputBindingDescription {
+                                binding: 0,
+                                stride: 32,
+                                input_rate: leimu::VertexInputRate::Vertex,
+                                divisor: 1,
+                            }],
+                            attributes: leimu::sorted![
+                                leimu::VertexInputAttributeDescription {
+                                    location: 0,
+                                    binding: 0,
+                                    format: leimu::Format::R32g32b32_Sfloat,
+                                    offset: 0,
+                                },
+                                leimu::VertexInputAttributeDescription {
+                                    location: 1,
+                                    binding: 0,
+                                    format: leimu::Format::R32g32b32_Sfloat,
+                                    offset: 0,
+                                },
+                                leimu::VertexInputAttributeDescription {
+                                    location: 2,
+                                    binding: 0,
+                                    format: leimu::Format::R32g32_Sfloat,
+                                    offset: 16,
+                                },
+                            ]
+                        },
+                        false
+                    ),
+                min_sample_shading: Some(1.0),
+                vertex_input_binding_stride_dynamic: false,
+            },
+            pipeline_layout,
+            None
+        ).describe_err("failed to create vertex pipeline")?;
         let present_queue = device.get_queue("present queue").unwrap();
         let swapchain = device.create_swapchain(
             Some("swapchain"),

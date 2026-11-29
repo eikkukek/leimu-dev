@@ -29,216 +29,6 @@ impl From<FrontFace> for vk::FrontFace {
         Self::from_raw(value as i32)
     }
 }
-/// An enumeration of [pipeline states][crate::pipeline_state].
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, CheckedBitPattern, Zeroable, ByteEq, ByteHash)]
-pub enum PipelineStateKind {
-    /// The [`kind`][1] of [`LineWidth`][pipeline_state::LineWidth].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    LineWidth = 0,
-    /// The [`kind`][1] of [`DepthBias`][pipeline_state::DepthBias].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthBias,
-    /// The [`kind`][1] of [`BlendConstants`][pipeline_state::BlendConstants].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    BlendConstants,
-    /// The [`kind`][1] of [`DepthBounds`][pipeline_state::DepthBounds].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthBounds,
-    /// The [`kind`][1] of [`StencilCompareMask`][pipeline_state::StencilCompareMask].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    StencilCompareMask,
-    /// The [`kind`][1] of [`StencilWriteMask`][pipeline_state::StencilWriteMask].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    StencilWriteMask,
-    /// The [`kind`][1] of [`StencilReference`][pipeline_state::StencilReference].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    StencilReference,
-    /// The [`kind`][1] of [`CullMode`][pipeline_state::CullMode].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    CullMode,
-    /// The [`kind`][1] of [`FrontFace`][pipeline_state::FrontFace].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    FrontFace,
-    /// The [`kind`][1] of [`PrimitiveTopology`][pipeline_state::PrimitiveTopology].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    PrimitiveTopology,
-    /// The [`kind`][1], whose state is determined with either by [`VertexInput`] state, or
-    /// dynamically by `cmd_bind_vertex_buffers`.
-    ///
-    /// [1]: PipelineStateObject::KIND
-    /// [`VertexInput`]: pipeline_state::VertexInput
-    VertexInputBindingStride,
-    /// The [`kind`][1] of [`DepthTestEnable`][pipeline_state::DepthTestEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthTestEnable,
-    /// The [`kind`][1] of [`DepthWriteEnable`][pipeline_state::DepthWriteEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthWriteEnable,
-    /// The [`kind`][1] of [`DepthCompareOp`][pipeline_state::DepthCompareOp].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthCompareOp,
-    /// The [`kind`][1] of [`DepthBoundsTestEnable`][pipeline_state::DepthBoundsTestEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthBoundsTestEnable,
-    /// The [`kind`][1] of [`StencilTestEnable`][pipeline_state::StencilTestEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    StencilTestEnable,
-    /// The [`kind`][1] of [`StencilOp`][pipeline_state::StencilOp].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    StencilOp,
-    /// The [`kind`][1] of [`RasterizerDiscardEnable`][pipeline_state::RasterizerDiscardEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    RasterizerDiscardEnable,
-    /// The [`kind`][1] of [`DepthBiasEnable`][pipeline_state::DepthBiasEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthBiasEnable,
-    /// The [`kind`][1] of [`PrimitiveRestartEnable`][pipeline_state::PrimitiveRestartEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    PrimitiveRestartEnable,
-    /// The [`kind`][1] of [`LineStipple`][pipeline_state::LineStipple].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    LineStipple,
-    /// The [`kind`][1] of [`VertexInput`][pipeline_state::VertexInput].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    VertexInput,
-    /// The [`kind`][1] of [`PatchControlPoints`][pipeline_state::PatchControlPoints].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    PatchControlPoints,
-    /// The [`kind`][1] of [`LogicOp`][pipeline_state::LogicOp].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    LogicOp,
-    /// The [`kind`][1] of [`TessellationDomainOrigin`][pipeline_state::TessellationDomainOrigin].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    TessellationDomainOrigin,
-    /// The [`kind`][1] of [`DepthClampEnable`][pipeline_state::DepthClampEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    DepthClampEnable,
-    /// The [`kind`][1] of [`PolygonMode`][pipeline_state::PolygonMode].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    PolygonMode,
-    /// The [`kind`][1] of [`RasterizationSamples`][pipeline_state::RasterizationSamples].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    RasterizationSamples,
-    /// The [`kind`][1] of [`SampleMask`][pipeline_state::SampleMask].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    SampleMask,
-    /// The [`kind`][1] of [`AlphaToCoverageEnable`][pipeline_state::AlphaToCoverageEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    AlphaToCoverageEnable,
-    /// The [`kind`][1] of [`AlphaToOneEnable`][pipeline_state::AlphaToOneEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    AlphaToOneEnable,
-    /// The [`kind`][1] of [`LogicOpEnable`][pipeline_state::LogicOpEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    LogicOpEnable,
-    /// The [`kind`][1] of [`ColorBlendEnable`][pipeline_state::ColorBlendEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    ColorBlendEnable,
-    /// The [`kind`][1] of [`ColorBlendEquations`][pipeline_state::ColorBlendEquations].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    ColorBlendEquations,
-    /// The [`kind`][1] of [`ColorWriteMask`][pipeline_state::ColorWriteMask].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    ColorWriteMask,
-    /// The [`kind`][1] of [`LineRasterizationMode`][pipeline_state::LineRasterizationMode].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    LineRasterizationMode,
-    /// The [`kind`][1] of [`LineStippleEnable`][pipeline_state::LineStippleEnable].
-    ///
-    /// [1]: PipelineStateObject::KIND
-    LineStippleEnable,
-}
-unsafe impl NoUninit for PipelineStateKind {}
-impl PipelineStateKind {
-
-    /// The number of variants in this enum.
-    pub const COUNT: usize = Self::LineStippleEnable as usize + 1;
-}
-impl From<PipelineStateKind> for vk::DynamicState {
-    
-    #[inline]
-    fn from(value: PipelineStateKind) -> Self {
-        static STATES: [vk::DynamicState; PipelineStateKind::COUNT] = {
-            use PipelineStateKind::*;
-            let mut states = [vk::DynamicState::from_raw(0); PipelineStateKind::COUNT];
-            states[LineWidth as usize]                  = vk::DynamicState::LINE_WIDTH;
-            states[DepthBias as usize]                  = vk::DynamicState::DEPTH_BIAS;
-            states[BlendConstants as usize]             = vk::DynamicState::BLEND_CONSTANTS;
-            states[DepthBounds as usize]                = vk::DynamicState::DEPTH_BOUNDS;
-            states[StencilCompareMask as usize]         = vk::DynamicState::STENCIL_COMPARE_MASK;
-            states[StencilWriteMask as usize]           = vk::DynamicState::STENCIL_WRITE_MASK;
-            states[StencilReference as usize]           = vk::DynamicState::STENCIL_REFERENCE;
-            states[CullMode as usize]                   = vk::DynamicState::CULL_MODE;
-            states[FrontFace as usize]                  = vk::DynamicState::FRONT_FACE;
-            states[PrimitiveTopology as usize]          = vk::DynamicState::PRIMITIVE_TOPOLOGY;
-            states[VertexInputBindingStride as usize]   = vk::DynamicState::VERTEX_INPUT_BINDING_STRIDE;
-            states[DepthTestEnable as usize]            = vk::DynamicState::DEPTH_TEST_ENABLE;
-            states[DepthWriteEnable as usize]           = vk::DynamicState::DEPTH_WRITE_ENABLE;
-            states[DepthCompareOp as usize]             = vk::DynamicState::DEPTH_COMPARE_OP;
-            states[DepthBoundsTestEnable as usize]      = vk::DynamicState::DEPTH_BOUNDS_TEST_ENABLE;
-            states[StencilTestEnable as usize]          = vk::DynamicState::STENCIL_TEST_ENABLE;
-            states[StencilOp as usize]                  = vk::DynamicState::STENCIL_OP;
-            states[RasterizerDiscardEnable as usize]    = vk::DynamicState::RASTERIZER_DISCARD_ENABLE;
-            states[DepthBiasEnable as usize]            = vk::DynamicState::DEPTH_BIAS_ENABLE;
-            states[PrimitiveRestartEnable as usize]     = vk::DynamicState::PRIMITIVE_RESTART_ENABLE;
-            states[LineStipple as usize]                = vk::DynamicState::LINE_STIPPLE_EXT;
-            states[VertexInput as usize]                = vk::DynamicState::VERTEX_INPUT_EXT;
-            states[PatchControlPoints as usize]         = vk::DynamicState::PATCH_CONTROL_POINTS_EXT;
-            states[LogicOp as usize]                    = vk::DynamicState::LOGIC_OP_EXT;
-            states[TessellationDomainOrigin as usize]   = vk::DynamicState::TESSELLATION_DOMAIN_ORIGIN_EXT;
-            states[DepthClampEnable as usize]           = vk::DynamicState::DEPTH_CLAMP_ENABLE_EXT;
-            states[PolygonMode as usize]                = vk::DynamicState::POLYGON_MODE_EXT;
-            states[RasterizationSamples as usize]       = vk::DynamicState::RASTERIZATION_SAMPLES_EXT;
-            states[SampleMask as usize]                 = vk::DynamicState::SAMPLE_MASK_EXT;
-            states[AlphaToCoverageEnable as usize]      = vk::DynamicState::ALPHA_TO_COVERAGE_ENABLE_EXT;
-            states[AlphaToOneEnable as usize]           = vk::DynamicState::ALPHA_TO_ONE_ENABLE_EXT;
-            states[LogicOpEnable as usize]              = vk::DynamicState::LOGIC_OP_ENABLE_EXT;
-            states[ColorBlendEnable as usize]           = vk::DynamicState::COLOR_BLEND_ENABLE_EXT;
-            states[ColorBlendEquations as usize]         = vk::DynamicState::COLOR_BLEND_EQUATION_EXT;
-            states[ColorWriteMask as usize]             = vk::DynamicState::COLOR_WRITE_MASK_EXT;
-            states[LineRasterizationMode as usize]      = vk::DynamicState::LINE_RASTERIZATION_MODE_EXT;
-            states[LineStippleEnable as usize]          = vk::DynamicState::LINE_STIPPLE_ENABLE_EXT;
-            states
-        };
-        STATES[value as usize]
-    }
-}
 
 /// Specifies primitive topology.
 ///
@@ -254,7 +44,7 @@ pub enum PrimitiveTopology {
     LineStrip = 2,
     /// Separate triangles.
     ///
-    /// The default value.
+    /// This is the default value.
     #[default]
     TriangleList = 3,
     /// Connected triangle primitives with consecutive triangles sharing an edge.
@@ -491,6 +281,7 @@ impl From<LogicOp> for vk::LogicOp {
         Self::from_raw(value as i32)
     }
 }
+/* unsupported for now
 /// Describes tessellation domain origin.
 #[repr(i32)]
 #[derive(Default, Clone, Copy, Zeroable, ByteEq, ByteHash)]
@@ -511,6 +302,7 @@ impl From<TessellationDomainOrigin> for vk::TessellationDomainOrigin {
         Self::from_raw(value as i32)
     }
 }
+*/
 /// Controls polygon rasterization mode.
 #[repr(i32)]
 #[derive(Default, Clone, Copy, Zeroable, ByteEq, ByteHash)]
