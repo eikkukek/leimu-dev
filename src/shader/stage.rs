@@ -198,6 +198,7 @@ impl SpecializationValue {
         }
     }
 
+    /// Converts `self` into native endianness bytes and returns a `(byte_array, len)` tuple.
     #[inline]
     pub fn as_bytes(&self) -> ([u8; 8], usize) {
         let mut bytes = [0; 8];
@@ -227,6 +228,8 @@ impl SpecializationValue {
         }
     }
 
+    /// Checks if the type of this value matches `scalar_type`. If it does not match, an `Err`
+    /// containing the [`ScalarType`] of this value is returned
     #[inline]
     pub fn matches_type(&self, scalar_type: ScalarType) -> Result<(), ScalarType> {
         macro_rules! matches_ty {
@@ -296,10 +299,15 @@ pub struct SpecializationEntry {
 ///
 /// This **can** be used to create a [`ShaderStage`] with [`Device::create_shader_stage`].
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct ShaderStageAttributes<'a> {
     /// An optional debug tag of this stage.
     pub tag: Option<&'a str>,
     /// The entry point of this stage.
+    ///
+    /// # Valid usage
+    /// - The [`ShaderModule`] used to create this stage **must** have an entry point with the same
+    ///   name and execution model as in this [`EntryPoint`]
     pub entry_point: EntryPoint<&'a str>,
     /// Specifies specialization constant `id/value` mappings.
     ///
@@ -311,8 +319,6 @@ pub struct ShaderStageAttributes<'a> {
     /// [`spec_id`]: SpecializationEntry::spec_id
     /// [`value`]: SpecializationEntry::value
     pub specialization_entries: &'a [SpecializationEntry],
-    #[doc(hidden)]
-    pub _non_exhaustive: (),
 }
 
 impl<'a> ShaderStageAttributes<'a> {
@@ -324,7 +330,6 @@ impl<'a> ShaderStageAttributes<'a> {
             entry_point,
             tag: None,
             specialization_entries: &[],
-            _non_exhaustive: (),
         }
     }
 
@@ -415,14 +420,9 @@ impl ShaderStage {
             .map(|s| (s.spec_id, s.value.into_literal()))
             .collect_in(tmp_alloc).unwrap();
         let resolve_specialization = |id| {
-            if let Some(entry) = spec_entries_mapped
+            spec_entries_mapped
                 .iter()
-                .find(|entry| entry.0 == id)
-            {
-                Some(entry.1)
-            } else {
-                None
-            }
+                .find_map(|entry| (entry.0 == id).then_some(entry.1))
         };
         let mut reflector = spirv::reflect::Reflector::new(
             spirv::Module::new(module.spirv()).unwrap(),

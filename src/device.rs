@@ -1028,7 +1028,7 @@ impl Device {
     pub fn create_shader_stage(
         &self,
         module: ShaderModule,
-        attributes: ShaderStageAttributes<'_>
+        attributes: ShaderStageAttributes<'_>,
     ) -> Result<ShaderStage, ShaderReflectError> {
         std::thread::LocalKey::with(
             &TMP_ARENA,

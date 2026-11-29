@@ -400,6 +400,9 @@ impl ShaderModule {
         }
     }
 
+    /// Creates a [`ShaderStage`] from this module.
+    ///
+    /// The valid usages of 
     #[inline]
     pub fn create_stage(
         &self,
