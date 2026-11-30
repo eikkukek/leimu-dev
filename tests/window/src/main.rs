@@ -8,7 +8,7 @@ use leimu::{
 
 use cwinit::{run_app, Event, winit};
 
-use winit::{window, event};
+use winit::{window, event::{self, WindowEvent}};
 
 fn main() -> Result<(), leimu::Error> {
     env_logger::init();
@@ -187,77 +187,87 @@ fn main() -> Result<(), leimu::Error> {
             ::with_fallback(1 << 16)
             .unwrap();
         while event_loop.poll().await {
+            match event_loop.event() {
+                Event::WindowEvent { event, .. } => match event {
+                    WindowEvent::Resized(new_size) => {
+                        swapchain.configure(&mut leimu::PresentParameters {
+                            window_width: new_size.width,
+                            window_height: new_size.height,
+                            desired_image_count: 3,
+                            clip: true,
+                            force_recreate: false,
+                            select_surface_format: &mut |formats| {
+                                formats.iter()
+                                    .enumerate()
+                                    .find_map(|(i, format)|
+                                        if format.color_space == leimu::ColorSpace::SRGB_NONLINEAR_KHR
+                                            && format.format == leimu::Format::B8g8r8a8_Srgb
+                                        {
+                                            Some(i)
+                                        } else {
+                                            None
+                                        }
+                                    ).unwrap_or(0)
+                            },
+                            select_composite_alpha: &mut |_| leimu::CompositeAlphaBit::Opaque
+                        })?;
+                        continue;
+                    },
+                    WindowEvent::CloseRequested => break,
+                    WindowEvent::RedrawRequested => {},
+                    _ => continue,
+                },
+                _ => continue,
+            }
             if let Event::WindowEvent {
                 event: event::WindowEvent::CloseRequested, ..
             } = event_loop.event() {
                 break;
             }
-            let window_size = window.inner_size();
-            swapchain.present(
-                leimu::PresentParameters {
-                    window_width: window_size.width,
-                    window_height: window_size.height,
-                    desired_image_count: 3,
-                    clip: true,
-                    force_recreate: false,
-                    select_surface_format: &mut |formats| {
-                        formats.iter()
-                            .enumerate()
-                            .find_map(|(i, format)|
-                                if format.color_space == leimu::ColorSpace::SRGB_NONLINEAR_KHR
-                                    && format.format == leimu::Format::R8g8b8a8_Srgb
-                                {
-                                    Some(i)
-                                } else {
-                                    None
-                                }
-                            ).unwrap_or(0)
-                    },
-                    select_composite_alpha: &mut |_| leimu::CompositeAlphaBit::Opaque
-                },
-                std::time::Duration::from_secs_f32(1.0),
-                None,
-                |image_view| {
-                    let mut recorder = command_buffer.start_recording(
-                        leimu::duration_from_secs(1.0),
-                    )?;
-                    let mut pass = recorder.render_pass(
-                        leimu::RenderPassAttributes {
-                            tag: Some("clear pass"),
-                            render_area: leimu::RenderArea {
-                                width: window_size.width,
-                                height: window_size.height,
-                                ..Default::default()
-                            },
-                            color_attachments: &[leimu::ColorAttachment::new(
-                                &image_view,
-                                None,
-                                leimu::AttachmentLoadOp::Clear,
-                                leimu::AttachmentStoreOp::Store,
-                                Some(leimu::ClearColorValue::F32([
-                                    1.0,
-                                    35.0 / 255.0,
-                                    82.0 / 255.0,
-                                    1.0,
-                                ]))
-                            )?],
-                            depth_stencil_attachment: leimu::DepthStencilAttachment::none(),
-                            ..Default::default()
-                        },
-                        Some(&tmp_arena),
-                    )?;
-                    pass.bind_vertex_pipeline(&pipeline)?;
-                    pass.draw_bufferless(3);
-                    pass.finish();
-                    recorder.finish();
-                    device.poll([&mut command_buffer], Some(&tmp_arena))?;
-                    unsafe {
-                        tmp_arena.clear();
-                    }
-                    Ok(())
-                }
-            )?;
             window.request_redraw();
+            let swapchain_image = match swapchain.acquire_next_image(
+                std::time::Duration::from_secs_f32(1.0),
+                None
+            )? {
+                leimu::AcquireImageResult::Ok(image) => image,
+                leimu::AcquireImageResult::Suboptimal(image) => image,
+                _ => continue,
+            };
+            let mut recorder = command_buffer.start_recording(
+                leimu::duration_from_secs(1.0),
+            )?;
+            let extent = swapchain_image.extent();
+            let pass = recorder.render_pass(
+                leimu::RenderPassAttributes {
+                    tag: Some("clear pass"),
+                    render_area: leimu::RenderArea {
+                        width: extent.width,
+                        height: extent.height,
+                        ..Default::default()
+                    },
+                    color_attachments: &[leimu::ColorAttachment::new(
+                        &swapchain_image,
+                        None,
+                        leimu::AttachmentLoadOp::Clear,
+                        leimu::AttachmentStoreOp::Store,
+                        Some(leimu::ClearColorValue::F32([
+                            1.0,
+                            35.0 / 255.0,
+                            82.0 / 255.0,
+                            1.0,
+                        ]))
+                    )?],
+                    depth_stencil_attachment: leimu::DepthStencilAttachment::none(),
+                    ..Default::default()
+                },
+                Some(&tmp_arena),
+            )?;
+            pass.finish();
+            recorder.finish();
+            device.poll([&mut command_buffer], Some(&tmp_arena))?;
+            unsafe {
+                tmp_arena.clear();
+            }
         }
         Ok(())
     }) {
