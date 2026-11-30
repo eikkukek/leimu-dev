@@ -160,16 +160,22 @@ impl CommandBuffer {
         self.binary_semaphore
     }
 
-    /// Gets the tag assigned to this command buffer with [`Self::with_tag`].
+    /// Returns the tag assigned to this command buffer with [`Self::with_tag`].
     #[inline]
     pub fn tag(&self) -> Option<&str> {
         self.tag.as_deref()
     }
 
-    /// Gets the [`CommandPool`] which allocated this command buffer.
+    /// Returns the [`CommandPool`] which allocated this command buffer.
     #[inline]
     pub fn pool(&self) -> &CommandPool {
         &self.pool
+    }
+
+    /// Returns the [`Device`] of the [`CommandPool`] used to allocate this command buffer.
+    #[inline]
+    pub fn device(&self) -> &Device {
+        self.pool().device()
     }
 
     #[inline]

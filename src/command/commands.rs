@@ -29,7 +29,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
     #[inline]
     pub(crate) fn transition_image_state(
         &mut self,
-        image_view: ImageView,
+        image_view: &ImageView,
         state: ImageState,
     ) {
         let mut state_cache = self.command_buffer.state_cache

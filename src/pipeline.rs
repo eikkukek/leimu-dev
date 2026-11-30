@@ -93,3 +93,80 @@ pub struct ShaderStagePipelineAttributes {
     #[doc(hidden)]
     pub _non_exhaustive: (),
 }
+
+macro_rules! make_state {
+    (
+        $(#[$state_meta:meta])*
+        pub struct $name:ident<'a> {$(
+            $field:ident: $state:ident$(<$field_lt:lifetime, $field_static_lt:lifetime>)?,
+        )*}
+
+        $(#[$owned_meta:meta])*
+        pub struct $owned:ident { ... }
+    ) => {
+
+        $(#[$state_meta])*
+        pub struct $name<'a> {$(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($state)]
+            #[doc = r"` state and whether this state is dynamic."]
+            pub $field: (pipeline_state::$state $(<$field_lt>)?, bool),
+        )*}
+
+        impl<'a> $name<'a> {$(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($state)]
+            #[doc = r"` state."]
+            pub fn $field(mut self, state: pipeline_state::$state $(<$field_lt>)?, is_dynamic: bool) -> Self {
+                self.$field = (state, is_dynamic);
+                self
+            }
+        )*}
+
+        $(#[$owned_meta])*
+        pub struct $owned {$(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($state)]
+            #[doc = r"` state."]           
+            pub $field: pipeline_state::$state $(<$field_static_lt>)?,
+        )*}
+
+        impl $owned {
+
+            #[doc = r"Creates this state from [`"] 
+            #[doc = stringify!($name)]
+            #[doc = r"`]."] 
+            pub fn new(
+                initial: $name<'_>,
+                alloc: AnyAllocator,
+            ) -> Result<Self, mem::iter::FromIteratorInError> {
+                Ok(Self {$(
+                    $field: initial.$field.0$(.into_static(alloc.clone())? as pipeline_state::$state<$field_static_lt>)?,
+                )*})
+            }
+
+            pub(crate) unsafe fn cmd_set_initial(
+                &self,
+                command_buffer: &CommandBuffer,
+                dynamic_states: &PipelineDynamicStates,
+                alloc: &dyn Allocator,
+            ) {
+                let device = command_buffer
+                    .pool()
+                    .device();
+                $(
+                    if dynamic_states.has_state(pipeline_state::$state::KIND) {
+                        unsafe {
+                            self.$field.cmd_set_dynamic(
+                                device,
+                                command_buffer,
+                                alloc,
+                            )
+                        }
+                    }
+                )*
+            }
+        }
+    };
+}
+use make_state;

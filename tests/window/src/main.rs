@@ -102,7 +102,7 @@ fn main() -> Result<(), leimu::Error> {
             },
             None
         ).describe_err("failed to create graphics layout")?;
-        device.create_vertex_pipeline(
+        let pipeline = device.create_vertex_pipeline(
             leimu::VertexPipelineAttributes {
                 tag: Some("vertex pipeline"),
                 vertex_stage_attributes: Some(leimu::ShaderStagePipelineAttributes {
@@ -115,7 +115,7 @@ fn main() -> Result<(), leimu::Error> {
                 }),
                 render_formats: leimu::PipelineAttachmentFormats {
                     view_mask: None,
-                    color: &[leimu::Format::R8g8b8a8_Srgb],
+                    color: &[leimu::Format::B8g8r8a8_Srgb],
                     ..Default::default()
                 },
                 initial_state: leimu::VertexPipelineState::default()
@@ -221,7 +221,7 @@ fn main() -> Result<(), leimu::Error> {
                     let mut recorder = command_buffer.start_recording(
                         leimu::duration_from_secs(1.0),
                     )?;
-                    let pass = recorder.render_pass(
+                    let mut pass = recorder.render_pass(
                         leimu::RenderPassAttributes {
                             tag: Some("clear pass"),
                             render_area: leimu::RenderArea {
@@ -244,8 +244,10 @@ fn main() -> Result<(), leimu::Error> {
                             depth_stencil_attachment: leimu::DepthStencilAttachment::none(),
                             ..Default::default()
                         },
-                        &tmp_arena,
+                        Some(&tmp_arena),
                     )?;
+                    pass.bind_vertex_pipeline(&pipeline)?;
+                    pass.draw_bufferless(3);
                     pass.finish();
                     recorder.finish();
                     device.poll([&mut command_buffer], Some(&tmp_arena))?;

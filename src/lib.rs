@@ -9,6 +9,7 @@ pub(crate) mod sync;
 #[doc(hidden)]
 //pub mod marked;
 mod cow_in;
+//mod per_thread;
 pub mod sorted;
 pub mod iter;
 mod vk_callbacks;
@@ -82,6 +83,7 @@ pub(crate) use ahash::AHashSet as HashSet;
 pub(crate) type IndexMap<K, V> = indexmap::IndexMap<K, V, ahash::RandomState>;
 pub(crate) type IndexSet<T> = indexmap::IndexSet<T, ahash::RandomState>;
 pub(crate) use statics::*;
+//pub(crate) use per_thread::PerThread;
 pub(crate) use macros::*;
 pub use spirv::include_spirv;
 /// A scalar type in a shader.

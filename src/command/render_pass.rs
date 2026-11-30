@@ -1,9 +1,10 @@
+use std::alloc::Global;
+use core::num::NonZeroU32;
+
 use tuhka::vk;
 
 use crate::*;
-
 use super::ResourceStateCache;
-
 use mem::alloc_vec::FixedVec32;
 
 /// Specifies an area a [render pass] covers.
@@ -74,25 +75,24 @@ pub enum RenderLayers {
     /// - Each attachment in [`RenderPassAttributes`] **must** have at least this many layers.
     ///
     /// [`max_framebuffer_layers`]: GpuLimits::max_framebuffer_layers
-    Count(u32),
+    Count(NonZeroU32),
     /// Specifies a bitmask of layers to render to.
     ///
     /// # Valid usage
-    /// - This **must** not be `0`.
     /// - The index of the most significant bit of this mask:
     ///     - **must** be less than [`max_multiview_count`], and it
     ///     - **must** be less than the number of layers in each attachment in [`RenderPassAttributes`].
     ///
     /// [`max_framebuffer_layers`]: GpuLimits::max_framebuffer_layers
     /// [`max_multiview_count`]: GpuLimits::max_multiview_count
-    Mask(u32),
+    Mask(NonZeroU32),
 }
 
 impl Default for RenderLayers {
 
     #[inline]
     fn default() -> Self {
-        Self::Count(1)
+        Self::Count(unsafe { NonZeroU32::new_unchecked(1) })
     }
 }
 
@@ -302,7 +302,7 @@ impl<'view> ColorAttachment<'view> {
         })
     }
 
-    fn to_attachment(
+    fn as_attachment(
         &self,
         state_cache: &mut ResourceStateCache,
         queue_family_index: u32,
@@ -988,25 +988,86 @@ pub struct RenderPassAttributes<'a, 'b> {
     pub depth_stencil_attachment: DepthStencilAttachment<'b>,
 }
 
+enum BoundPipeline<'a> {
+    None,
+    Vertex(&'a VertexPipeline, PipelineStateContext<'a>),
+}
+
+impl<'a> BoundPipeline<'a> {
+
+    fn vertex(
+        pipeline: &'a VertexPipeline,
+        alloc: &'a dyn Allocator,
+    ) -> Self {
+        let ctx = PipelineStateContext {
+            inner: PipelineStateContextInner::Dynamic(PipelineStateContextDynamic {
+                dynamic_states: pipeline.dynamic_state(),
+            }),
+            color_attachment_count: pipeline.color_formats().len() as u32,
+            line_rasterization_mode: pipeline.initial_state().line_rasterization_mode.mode,
+            stippled_lines: pipeline.initial_state().line_stipple_enable.enable,
+            vertex_input_variables: pipeline.vertex_input_variables(),
+            deny_non_zero_instance: Some(pipeline
+                .initial_deny_non_zero_instance()
+                .iter()
+                .copied()
+                .collect_in(alloc)
+                .unwrap(),
+            ),
+            alloc,
+        };
+        Self::Vertex(pipeline, ctx)
+    }
+
+    #[inline]
+    fn ctx(&mut self) -> Option<&mut PipelineStateContext<'a>> {
+        let Self::Vertex(_, ctx) = self else {
+            None?
+        };
+        Some(ctx)
+    }
+}
+
 /// An actively recording render pass.
 ///
 /// To record a render pass use the [`CommandBufferRecorder::render_pass`] method.
 pub struct ActiveRenderPass<'a, 'b, 'buffer> {
     tag: Option<&'b str>,
+    layers: RenderLayers,
     color_attachments: FixedVec32<ColorAttachment<'b>, &'b dyn Allocator>,
     depth_stencil_attachment: DepthStencilAttachment<'b>,
     recorder: &'a mut CommandBufferRecorder<'buffer>,
+    bound_pipeline: BoundPipeline<'b>,
+    render_area: RenderArea,
 }
 
 impl<'buffer> CommandBufferRecorder<'buffer> {
 
     /// Starts recording a render pass.
+    ///
+    /// # Valid usage
+    /// In addition to the valid usages of [`RenderPassAttributes`]:
+    /// - The queue of the command buffer **must** support graphics operations (its [queue flags]
+    ///   **must** contain the [GRAPHICS] bit).
+    ///
+    /// [queue flags]: DeviceQueue::flags
+    /// [GRAPHICS]: QueueFlags::GRAPHICS
     pub fn render_pass<'b>(
         &mut self,
         attributes: RenderPassAttributes<'_, 'b>,
-        allocator: &'b dyn Allocator,
+        alloc: Option<&'b dyn Allocator>,
     ) -> Result<ActiveRenderPass<'_, 'b, 'buffer>, Error>
     {
+        if !self.command_buffer
+            .pool()
+            .queue()
+            .flags().contains(QueueFlags::GRAPHICS)
+        {
+            Err(err!(
+                "the queue of this command buffer doesn't support graphics operations",
+            ))?
+        }
+        let alloc = alloc.unwrap_or(&Global);
         if let Some(tag) = &attributes.tag {
             log::trace!("validating render pass `{tag}`");
         }
@@ -1050,12 +1111,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
             .samples();
         let (min_layers, vk_layer_count, vk_view_mask) = match attributes.layers {
             RenderLayers::Count(count) => {
-                if count == 0 {
-                    Err(err!(
-                        "`RenderLayers::Count` is `0`",
-                    ))?
-                }
-                if count > device
+                if count.get() > device
                     .gpu_info()
                     .limits.max_framebuffer_layers()
                 {
@@ -1065,7 +1121,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
                             .limits.max_framebuffer_layers(),
                     ))?
                 }
-                (count, count, 0)
+                (count.get(), count.get(), 0)
             },
             RenderLayers::Mask(mask) => {
                 if !device
@@ -1073,11 +1129,6 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
                 {
                     Err(err!(
                         "`layers` is `RenderLayers::Mask`, but the `vk_11::multiview` feature is not enabled",
-                    ))?
-                }
-                if mask == 0 {
-                    Err(err!(
-                        "`RenderLayers::Mask` is `0`",
                     ))?
                 }
                 let msb = 32 - mask.leading_zeros();
@@ -1094,7 +1145,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
                         ),
                     ))?
                 }
-                (msb + 1, 0, mask)
+                (msb + 1, 0, mask.get())
             },
         };
         let (depth_attachment, stencil_attachment, width, height, layers) = attributes.depth_stencil_attachment
@@ -1116,7 +1167,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
         }
         let mut color_attachments = FixedVec32::with_capacity_in(
             attributes.color_attachments.len() as u32,
-            allocator
+            alloc
         ).describe_err("allocation with `alloc` failed")?;
         for (i, attachment) in attributes.color_attachments.iter().enumerate() {
             let att_sample_count = attachment.image_view
@@ -1127,7 +1178,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
                     "color attachment at index `{i}` has a different sample count from other attachments",
                 ))?
             }
-            let (att, width, height, layers) = attachment.to_attachment(&mut state_cache, queue_family_index);
+            let (att, width, height, layers) = attachment.as_attachment(&mut state_cache, queue_family_index);
             if max_x > width {
                 Err(err!(
                     "`offset_x + width` of `render_area` is greater than color attachment width at index `{i}`",
@@ -1176,20 +1227,23 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
         self.command_buffer.state_cache = Some(state_cache);
         Ok(ActiveRenderPass {
             tag: attributes.tag,
+            layers: attributes.layers,
             color_attachments: attributes.color_attachments
                 .iter()
                 .copied()
-                .collect_in(allocator)
+                .collect_in(alloc)
                 .describe_err("allocation with `alloc` failed")?,
             depth_stencil_attachment: attributes.depth_stencil_attachment,
             recorder: self,
+            bound_pipeline: BoundPipeline::None,
+            render_area: attributes.render_area,
         })
     }
 }
 
 impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
 
-    /// Finishes recording the pass
+    /// Finishes recording the pass.
     #[inline]
     pub fn finish(self) {}
 }
@@ -1210,5 +1264,167 @@ impl<'a, 'b, 'buffer> Drop for ActiveRenderPass<'a, 'b, 'buffer> {
                 .functions()
                 .cmd_end_rendering(handle);
         }
+    }
+}
+
+impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
+
+    pub fn bind_vertex_pipeline(
+        &mut self,
+        pipeline: &'b VertexPipeline,
+    ) -> Result<(), Error> {
+        let alloc = *self.color_attachments.allocator();
+        let color_formats = pipeline.color_formats();
+        if color_formats.len() != self.color_attachments.len() as usize {
+            Err(err!(
+                "mismatched color attachment count: pipeline has `{}` attachments, but render pass has `{}` attachments",
+                color_formats.len(),
+                self.color_attachments.len(),
+            ))?
+        }
+        for (i, (a, b)) in self
+            .color_attachments
+            .iter()
+            .map(|attachment| attachment.image_view.format())
+            .zip(color_formats.iter().copied())
+            .enumerate()
+        {
+            if a != b {
+                Err(err!(
+                    "mismatched color format at index `{i}`: pipeline format is `{b}`, but render pass format is `{a}`"
+                ))?
+            }
+        }
+        let depth_format = pipeline.depth_format();
+        let stencil_format = pipeline.stencil_format();
+        match self.depth_stencil_attachment.inner {
+            DepthStencilInternal::None => {},
+            DepthStencilInternal::Depth { image_view, .. } => {
+                if depth_format != image_view.format() {
+                    Err(err!(
+                        "the depth attachment format of the render pass is `{}`, but pipeline depth format is `{}`",
+                        image_view.format(),
+                        depth_format,
+                    ))?
+                }
+            },
+            DepthStencilInternal::Stencil { image_view, .. } => {
+                if stencil_format != image_view.format() {
+                    Err(err!(
+                        "the stencil attachment format of the render pass is `{}`, but pipeline stencil format is `{}`",
+                        image_view.format(),
+                        stencil_format,
+                    ))?
+                }
+            },
+            DepthStencilInternal::DepthStencil { image_view, .. } => {
+                let format = image_view.format();
+                if depth_format != format {
+                    Err(err!(
+                        "the depth attachment format of the render pass is `{}`, but pipeline depth format is `{}`",
+                        image_view.format(),
+                        depth_format,
+                    ))?
+                }
+                if stencil_format != format {
+                    Err(err!(
+                        "the stencil attachment format of the render pass is `{}`, but pipeline stencil format is `{}`",
+                        image_view.format(),
+                        stencil_format,
+                    ))?
+                }
+            },
+        }
+        if let Some(view_mask) = pipeline.view_mask() {
+            if let RenderLayers::Mask(pass_mask) = self.layers {
+                if view_mask != pass_mask {
+                    Err(err!(
+                        "pipeline view mask `{view_mask}` is not equal to render pass view mask `{pass_mask}`",
+                    ))?
+                }
+            } else {
+                Err(err!(
+                    "pipeline view mask is `{view_mask}`, but render pass view mask is `0`",
+                ))?
+            }
+        } else if let RenderLayers::Mask(pass_mask) = self.layers {
+            Err(err!(
+                "pipeline view mask is `0`, but render pass view mask is `{pass_mask}`",
+            ))?
+        }
+        let command_buffer = &*self.recorder.command_buffer;
+        let device = command_buffer.device();
+        let handle = command_buffer.handle();
+        unsafe {
+            device.functions()
+                .cmd_bind_pipeline(
+                    handle,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    pipeline.handle(),
+                );
+            pipeline.initial_state()
+                .cmd_set_initial(
+                    command_buffer,
+                    pipeline.dynamic_state(),
+                    alloc,
+                );
+            let render_area = self.render_area;
+            device.functions()
+                .cmd_set_viewport_with_count(
+                    command_buffer.handle(),
+                    &[vk::Viewport {
+                        x: render_area.offset_x as f32,
+                        y: render_area.offset_y as f32,
+                        width: render_area.width as f32,
+                        height: render_area.height as f32,
+                        min_depth: 0.0,
+                        max_depth: 1.0,
+                    }]
+                );
+            device.functions()
+                .cmd_set_scissor_with_count(
+                    command_buffer.handle(),
+                    &[vk::Rect2D {
+                        offset: vk::Offset2D {
+                            x: render_area.offset_x as i32,
+                            y: render_area.offset_y as i32,
+                        },
+                        extent: vk::Extent2D {
+                            width: render_area.width,
+                            height: render_area.height,
+                        },
+                    }]
+                );
+        }
+        self.bound_pipeline = BoundPipeline::vertex(pipeline, alloc);
+        Ok(())
+    }
+
+    pub fn draw_bufferless(
+        &self,
+        vertex_count: u32,
+    ) -> Result<(), Error> {
+        let command_buffer = self.recorder
+            .command_buffer
+            .handle();
+        let device = self
+            .recorder
+            .command_buffer
+            .device();
+        unsafe {
+            device.functions()
+                .cmd_bind_vertex_buffers2(
+                    command_buffer,
+                    0, &[], &[],
+                    None, None
+                );
+            device.functions()
+                .cmd_draw(
+                    command_buffer,
+                    vertex_count,
+                    1, 0, 0,
+                );
+        }
+        Ok(())
     }
 }

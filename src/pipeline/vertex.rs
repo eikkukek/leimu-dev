@@ -1,68 +1,16 @@
-use core::slice;
+use std::alloc::Global;
+use core::{
+    slice,
+    num::NonZeroU32,
+};
 
 use tuhka::vk;
 
 use crate::*;
-
 use sync::Arc;
+use mem::alloc_vec::{FixedVec32, Vec32};
 
-use mem::alloc_vec::FixedVec32;
-
-macro_rules! make_state {
-    (
-        $(#[$state_meta:meta])*
-        pub struct $name:ident<'a> {$(
-            $field:ident: $state:ident$(<$field_lt:lifetime, $field_static_lt:lifetime>)?,
-        )*}
-
-        $(#[$owned_meta:meta])*
-        pub struct $owned:ident { ... }
-    ) => {
-
-        $(#[$state_meta])*
-        pub struct $name<'a> {$(
-            #[doc = r"Specifies the `"]
-            #[doc = stringify!($state)]
-            #[doc = r"` state and whether this state is dynamic."]
-            pub $field: (pipeline_state::$state $(<$field_lt>)?, bool),
-        )*}
-
-        impl<'a> $name<'a> {$(
-            #[doc = r"Specifies the `"]
-            #[doc = stringify!($state)]
-            #[doc = r"` state."]
-            pub fn $field(mut self, state: pipeline_state::$state $(<$field_lt>)?, is_dynamic: bool) -> Self {
-                self.$field = (state, is_dynamic);
-                self
-            }
-        )*}
-
-        $(#[$owned_meta])*
-        pub struct $owned {$(
-            #[doc = r"Specifies the `"]
-            #[doc = stringify!($state)]
-            #[doc = r"` state."]           
-            pub $field: pipeline_state::$state $(<$field_static_lt>)?,
-        )*}
-
-        impl $owned {
-
-            #[doc = r"Creates this state from [`"] 
-            #[doc = stringify!($name)]
-            #[doc = r"`]."] 
-            pub fn new(
-                initial: $name<'_>,
-                alloc: AnyAllocator,
-            ) -> Result<Self, mem::iter::FromIteratorInError> {
-                Ok(Self {$(
-                    $field: initial.$field.0$(.into_static(alloc.clone())? as pipeline_state::$state<$field_static_lt>)?,
-                )*})
-            }
-        }
-    };
-}
-
-make_state! {
+super::make_state! {
     /// Specifies the initial state of traditional vertex pipeline and whether each state is
     /// dynamic.
     ///
@@ -161,6 +109,12 @@ struct Inner {
     handle: vk::Pipeline,
     initial_state: VertexPipelineStateOwned,
     dynamic_states: PipelineDynamicStates,
+    color_formats: Box<[Format]>,
+    depth_format: Format,
+    stencil_format: Format,
+    view_mask: Option<NonZeroU32>,
+    layout: PipelineLayout,
+    deny_non_zero_instance: Vec32<u32>,
 }
 
 impl Drop for Inner {
@@ -181,6 +135,7 @@ impl Drop for Inner {
 ///
 /// To create this pipeline, use [`Device::create_vertex_pipeline`].
 #[derive(Clone)]
+#[must_use]
 pub struct VertexPipeline {
     inner: Arc<Inner>,
 }
@@ -290,7 +245,9 @@ impl VertexPipeline {
             color_attachment_count: attributes.render_formats.color.len() as u32,
             line_rasterization_mode: initial_state.line_rasterization_mode.0.mode,
             stippled_lines: initial_state.line_stipple_enable.0.enable,
-            vertes_input_variables: vertex.inputs(),
+            vertex_input_variables: vertex.inputs(),
+            deny_non_zero_instance: None,
+            alloc: &Global,
         };
         macro_rules! check_state {
             ($state:ident => $not_dynamic:block
@@ -542,6 +499,20 @@ impl VertexPipeline {
             color_blend_state.blend_constants = blend_constants.constants;
         });
         color_blend_state = color_blend_state.attachments(&blend_attachment_state);
+        if attributes.render_formats.depth != Format::Undefined &&
+            !attributes.render_formats.depth
+                .aspects()
+                .contains(ImageAspects::DEPTH)
+        {
+            Err(VertexPipelineError::InvalidDepthFormat(attributes.render_formats.depth))?
+        }
+        if attributes.render_formats.stencil != Format::Undefined &&
+            !attributes.render_formats.stencil
+                .aspects()
+                .contains(ImageAspects::DEPTH)
+        {
+            Err(VertexPipelineError::InvalidStencilFormat(attributes.render_formats.stencil))?
+        }
         let mut rendering_create_info = vk::PipelineRenderingCreateInfo::default()
             .view_mask(attributes.render_formats.view_mask.map_or(0, |m| m.get()))
             .color_attachment_formats(bytemuck::cast_slice(attributes.render_formats.color))
@@ -581,6 +552,15 @@ impl VertexPipeline {
                     )
             }).map_err(VertexPipelineError::VulkanError)
         }?;
+        let deny_non_zero_instance = ctx
+            .deny_non_zero_instance
+            .take()
+            .map(|v| unsafe {
+                let (ptr, len, cap) = v.into_parts();
+                Vec32::from_parts(ptr, len, cap)
+            }).unwrap_or_default();
+        drop(ctx);
+        drop(shader_stage_infos);
         Ok(Self { inner: Inner {
             device,
             handle,
@@ -591,6 +571,22 @@ impl VertexPipeline {
             dynamic_states: dynamic_states
                 .into_iter()
                 .collect(),
+            color_formats: attributes
+                .render_formats
+                .color
+                .iter().copied()
+                .collect(),
+            depth_format: attributes
+                .render_formats
+                .depth,
+            stencil_format: attributes
+                .render_formats
+                .stencil,
+            view_mask: attributes
+                .render_formats
+                .view_mask,
+            layout: pipeline_layout,
+            deny_non_zero_instance,
         }.arced()})
     }
 
@@ -606,5 +602,61 @@ impl VertexPipeline {
     #[inline]
     pub fn dynamic_state(&self) -> &PipelineDynamicStates {
         &self.inner.dynamic_states
+    }
+
+    /// Returns a slice over the color attachment formats of this this pipeline.
+    #[inline]
+    pub fn color_formats(&self) -> &[Format] {
+        &self.inner.color_formats
+    }
+
+    /// Returns the depth format of this pipeline.
+    #[inline]
+    pub fn depth_format(&self) -> Format {
+        self.inner.depth_format
+    }
+
+    /// Returns the depth format of this pipeline.
+    #[inline]
+    pub fn stencil_format(&self) -> Format {
+        self.inner.stencil_format
+    }
+
+    /// Returns the optional view mask specifying which attachments are active during rendering.
+    #[inline]
+    pub fn view_mask(&self) -> Option<NonZeroU32> {
+        self.inner.view_mask
+    }
+
+    #[inline]
+    pub(crate) fn handle(&self) -> vk::Pipeline {
+        self.inner.handle
+    }
+
+    /// Returns a slice over vertex input variables.
+    #[inline]
+    pub fn vertex_input_variables(&self) -> &[UserDefinedVariable] {
+        let PipelineLayoutTypeInner::Vertex { vertex, .. } = self.inner.layout.ty().inner() else {
+            unsafe {
+                core::hint::unreachable_unchecked()
+            }
+        };
+        vertex.inputs()
+    }
+
+    /// Returns a slice over the vertex input bindings numbers for which non-zero instance is
+    /// denied.
+    ///
+    /// If the [`supports_non_zero_first_instance`][1] property of
+    /// [`vk_14::vertex_attribute_instance_rate_divisor`] is `false` and a vertex binding has the
+    /// [`divisor`][2] field set to a value different from one, this slice will contain that
+    /// binding number.
+    ///
+    /// [1]:
+    /// vk_14::vertex_attribute_instance_rate_divisor::Properties::supports_non_zero_first_instance
+    /// [2]: VertexInputBindingDescription::divisor
+    #[inline]
+    pub fn initial_deny_non_zero_instance(&self) -> &[u32] {
+        &self.inner.deny_non_zero_instance
     }
 }

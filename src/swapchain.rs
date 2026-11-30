@@ -1,4 +1,7 @@
-use std::time::Duration;
+use std::{
+    time::Duration,
+    alloc::Global,
+};
 
 use core::mem::DropGuard;
 
@@ -10,22 +13,47 @@ use crate::*;
 
 use mem::{vec32, alloc_vec::{Vec32}};
 
-use sync::{Arc, Mutex, MutexGuard};
+use sync::{Arc, Mutex};
 
 pub use vk::ColorSpaceKHR as ColorSpace;
 
 /// A swapchain image view acquired in the closure passed to [`Swapchain::present`].
-pub struct SwapchainImageView<'a> {
-    view: &'a ImageView,
-
+pub struct SwapchainImageView<'a, 'b> {
+    view: ImageView,
+    image_index: u32,
+    swapchain: &'a Swapchain<'b>,
+    alloc: &'a dyn Allocator,
+    timeout: Duration,
 }
 
-impl HasImageView for SwapchainImageView<'_> {
+impl<'a, 'b> SwapchainImageView<'a, 'b> {
+
+    /// Returns the extent of the image.
+    #[inline]
+    pub fn extent(&self) -> ImageExtent {
+        self.view.image().extent()
+    }
+}
+
+impl HasImageView for SwapchainImageView<'_, '_> {
  
     #[inline]
     fn handle(&self) -> ImageViewHandle<'_> {
-        ImageViewHandle::from_ref(self.view)
+        ImageViewHandle::from_ref(&self.view)
     }
+}
+
+/// A result of [`Swapchain::acquire_next_image`].
+pub enum AcquireImageResult<'a, 'b> {
+    /// The image was acquired successfully.
+    Ok(SwapchainImageView<'a, 'b>),
+    /// The image was acquired, but the swapchain is in a suboptimal state and **should** be
+    /// recreated.
+    Suboptimal(SwapchainImageView<'a, 'b>),
+    /// The swapchain failed to acquire the next image because a timeout was reached.
+    Timeout(Duration),
+    /// The swapchain failed to acquire the next image, because the swapchain is out of date.
+    OutOfDate,
 }
 
 /// The format of a [`Surface`].
@@ -84,7 +112,8 @@ struct State {
     width: u32,
     height: u32,
     desired_image_count: u32,
-    should_recreate: bool,
+    error: Option<Error>,
+    image_active: bool,
 }
 
 struct Inner<'a> {
@@ -156,6 +185,7 @@ pub struct PresentParameters<'a> {
 /// A Vulkan swapchain.
 ///
 /// To create a swapchain, use [`Device::create_swapchain`].
+#[derive(Clone)]
 pub struct Swapchain<'a> {
     inner: Arc<Inner<'a>>,
 }
@@ -214,7 +244,8 @@ impl<'a> Swapchain<'a> {
                     width: 0,
                     height: 0,
                     desired_image_count: 1,
-                    should_recreate: true,
+                    error: None,
+                    image_active: false,
                 }),
                 command_pool,
             }.arced()
@@ -241,9 +272,14 @@ impl<'a> Swapchain<'a> {
 
     fn create_swapchain(
         &self,
-        lock: &mut MutexGuard<'_, State>,
         params: &mut PresentParameters<'_>,
     ) -> Result<(), Error> {
+        let mut lock = self.inner.state.lock();
+        if lock.image_active {
+            Err(err!(
+                "`Swapchain::configure` called while an acquired image is active",
+            ))?
+        }
         if let Some(tag) = self.tag() {
             log::trace!("validating `Swapchain` {tag}");
         }
@@ -362,12 +398,12 @@ impl<'a> Swapchain<'a> {
             ))?
         }
         if let Some(tag) = self.tag() {
-            log::trace!("selected min image count {image_count} for `Swapchain` {tag}");
-            log::trace!("selected present mode {present_mode} for `Swapchain` {tag}");
-            log::trace!("selected image format {format} in color space {colors_space} for `Swapchain` {tag}");
-            log::trace!("selected image width {width} for `Swapchain` {tag}");
-            log::trace!("selected image height {height} for `Swapchain` {tag}");
-            log::trace!("selected composite alpha {composite_alpha:?} for `Swapchain` {tag}");
+            log::trace!("selected min image count `{image_count}` for `Swapchain` `{tag}`");
+            log::trace!("selected present mode `{present_mode}` for `Swapchain` `{tag}`");
+            log::trace!("selected image format `{format}` in color space `{colors_space}` for `Swapchain` {tag}");
+            log::trace!("selected image width `{width}` for `Swapchain` `{tag}`");
+            log::trace!("selected image height `{height}` for `Swapchain` `{tag}`");
+            log::trace!("selected composite alpha `{composite_alpha:?}` for `Swapchain` `{tag}`");
         }
         if !capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
             Err(err!(
@@ -453,25 +489,52 @@ impl<'a> Swapchain<'a> {
         lock.width = width;
         lock.height = height;
         lock.desired_image_count = params.desired_image_count;
-        lock.should_recreate = false;
         Ok(())
     }
 
-    fn acquire_next_image(
-        &self,
-        mut params: PresentParameters<'_>,
+    /// Acquires the next image in the swapchain.
+    ///
+    /// # Valid usage
+    /// - The swapchain **must** have been configured with [`configure`][Self::configure].
+    pub fn acquire_next_image<'b>(
+        &'b self,
         timeout: Duration,
-    ) -> Result<(u32, MutexGuard<'_, State>), Error>
+        alloc: Option<&'b dyn Allocator>,
+    ) -> Result<AcquireImageResult<'b, 'a>, Error>
     { 
         let mut lock = self.inner.state.lock();
-        if lock.handle.is_none() ||
-            lock.width != params.window_width ||
-            lock.height != params.window_height ||
-            lock.desired_image_count != params.desired_image_count ||
-            params.force_recreate
-        {
-            lock.desired_image_count = params.desired_image_count;
-            self.create_swapchain(&mut lock, &mut params)?;
+        if lock.image_active {
+            Err(err!(
+                "attempting to acquire an image from `Swapchain` while another image is active",
+            ))?
+        }
+        if let Some(error) = lock.error.take() {
+            Err(error)?
+        }
+        let queue = self.inner.command_pool.queue();
+        let device = self.device();
+        let surface_functions = device
+            .instance()
+            .surface_functions()
+            .unwrap();
+        unsafe {
+            let surface_support = surface_functions
+                .get_physical_device_surface_support(
+                    device.gpu_info().handle,
+                    queue.family_index(),
+                    self.surface().handle()
+                ).describe_err("`vkGetPhysicalDeviceSurfaceSupportKHR` failed")?;
+            if !surface_support {
+                Err(err!(
+                    "queue `{}` doesn't support swapchain presentation",
+                    queue.tag(),
+                ))?
+            }
+        }
+        if lock.handle.is_none() {
+            Err(err!(
+                "`Swapchain` is not configured (`Swapchain::configure`)",
+            ))?
         }
         let handle = lock.handle.unwrap();
         let fence = lock.in_flight_fences[lock.frame_index as usize].handle;
@@ -481,7 +544,7 @@ impl<'a> Swapchain<'a> {
             .unwrap().get(device);
         let timeout_nanos = timeout.as_nanos() as u64;
         unsafe { 
-            let index = match swapchain_device
+            let (index, suboptimal) = match swapchain_device
                 .acquire_next_image(
                     handle,
                     timeout_nanos,
@@ -491,18 +554,21 @@ impl<'a> Swapchain<'a> {
             {
                 Ok((index, res)) => {
                     if res == vk::Result::SUBOPTIMAL_KHR {
-                        lock.should_recreate = true;
+                        (index, true)
+                    } else if res == vk::Result::TIMEOUT {
+                        return Ok(AcquireImageResult::Timeout(timeout))
                     } else if res != vk::Result::SUCCESS {
                         Err(Error::new(
                             Some(res),
                             "failed to acquire next image",
                         ))?
+                    } else {
+                        (index, false)
                     }
-                    index
                 },
                 Err(err) => {
                     if err == vk::Result::ERROR_OUT_OF_DATE_KHR {
-                        return self.acquire_next_image(params, timeout)
+                        return Ok(AcquireImageResult::OutOfDate)
                     } else {
                         Err(Error::new(
                             Some(err),
@@ -525,28 +591,45 @@ impl<'a> Swapchain<'a> {
             }
             device.functions()
                 .reset_fences(&[fence]).ok();
-            Ok((index, lock))
+            let view = lock.image_views[index as usize].clone();
+            let view = SwapchainImageView {
+                view,
+                image_index: index,
+                swapchain: self,
+                alloc: alloc.unwrap_or(&Global),
+                timeout,
+            };
+            lock.image_active = true;
+            if suboptimal {
+                Ok(AcquireImageResult::Suboptimal(view))
+            } else {
+                Ok(AcquireImageResult::Ok(view))
+            }
         }
     }
 
-    /// Presents to the [`Surface`] of this swapchain.
-    pub fn present<F>(
+    /// (Re)configures the swapchain.
+    #[inline]
+    pub fn configure(
         &self,
-        present_parameters: PresentParameters<'_>,
+        present_parameters: &mut PresentParameters<'_>,
+    ) -> Result<(), Error> {
+        self.create_swapchain(present_parameters)
+    }
+
+    /// Presents to the [`Surface`] of this swapchain.
+    fn present(
+        &self,
+        view: &ImageView,
+        image_index: u32,
+        alloc: &dyn Allocator,
         timeout: Duration,
-        allocator: Option<&dyn Allocator>,
-        f: F,
     ) -> Result<(), Error>
-        where
-            F: FnOnce(SwapchainImageView<'_>) -> Result<(), Error>,
     {
-        let device = self.device();
-        let (image_index, mut lock) = self.acquire_next_image(present_parameters, timeout)?;
-        let view = lock.image_views[image_index as usize].clone();
-        f(SwapchainImageView { view: &view })?;
-        // Wait for these operations to finish.
         let command_pool = &self.inner.command_pool;
         let queue = command_pool.queue();
+        let device = self.device();
+        let mut lock = self.inner.state.lock();
         let lock = &mut *lock;
         let command_buffer = &mut lock
             .command_buffers[image_index as usize];
@@ -561,7 +644,7 @@ impl<'a> Swapchain<'a> {
             },
         );
         recorder.finish();
-        let _poll = device.poll([&mut *command_buffer], allocator)?;
+        let _poll = device.poll([&mut *command_buffer], Some(alloc))?;
         lock.frame_index = (lock.frame_index + 1) % lock.in_flight_fences.len();
         let swapchain_functions = device
             .get_feature(vk_khr::swapchain::NAME)
@@ -579,15 +662,11 @@ impl<'a> Swapchain<'a> {
                         .wait_semaphores(&[command_buffer.get_binary_semaphore().unwrap()])
                 )
             {
-                Ok(res) => {
-                    if res == vk::Result::SUBOPTIMAL_KHR {
-                        lock.should_recreate = true;
-                    }
+                Ok(_) => {
                     Ok(())
                 },
                 Err(err) => {
                     if err == vk::Result::ERROR_OUT_OF_DATE_KHR {
-                        lock.should_recreate = true;
                         Ok(())
                     } else {
                         Err(Error::new(
@@ -598,5 +677,24 @@ impl<'a> Swapchain<'a> {
                 }
             }
         }
+    }
+}
+
+impl Drop for SwapchainImageView<'_, '_> {
+
+    fn drop(&mut self) {
+        if let Err(err) = self.swapchain.present(
+            &self.view,
+            self.image_index,
+            self.alloc,
+            self.timeout
+        ) {
+            self.swapchain.inner.state
+                .lock()
+                .error = Some(err);
+        }
+        self.swapchain.inner
+            .state
+            .lock().image_active = false;
     }
 }

@@ -8,7 +8,7 @@ use bytemuck::{
 
 use crate::*;
 
-use mem::alloc_vec::Vec32;
+use mem::alloc_vec::FixedVec32;
 
 /// An enumeration of [pipeline states][crate::pipeline_state].
 #[repr(i32)]
@@ -299,15 +299,14 @@ impl From<DynamicState> for tuhka::vk::DynamicState {
 }
 
 pub(crate) struct PipelineStateContextDynamic<'a> {
-    pub dynamic_states: &'a HashSet<DynamicState>,
-    pub deny_non_zero_instance: &'a mut Vec32<u32>,
+    pub dynamic_states: &'a PipelineDynamicStates,
 }
 
 impl PipelineStateContextDynamic<'_> {
 
     #[inline]
     pub fn is_state_dynamic(&self, kind: DynamicState) -> bool {
-        self.dynamic_states.contains(&kind)
+        self.dynamic_states.has_state(kind)
     }
 }
 
@@ -356,11 +355,13 @@ impl<'a> PipelineStateContextInner<'a> {
 
 /// The context in which to check for the validity of [`pipeline_state`].
 pub struct PipelineStateContext<'a> {
-    pub(super) inner: PipelineStateContextInner<'a>,
-    pub(super) color_attachment_count: u32,
-    pub(super) line_rasterization_mode: LineRasterizationMode,
-    pub(super) stippled_lines: bool,
-    pub(super) vertes_input_variables: &'a [UserDefinedVariable],
+    pub(crate) inner: PipelineStateContextInner<'a>,
+    pub(crate) color_attachment_count: u32,
+    pub(crate) line_rasterization_mode: LineRasterizationMode,
+    pub(crate) stippled_lines: bool,
+    pub(crate) vertex_input_variables: &'a [UserDefinedVariable],
+    pub(crate) deny_non_zero_instance: Option<FixedVec32<u32, &'a dyn Allocator>>,
+    pub(crate) alloc: &'a dyn Allocator,
 }
 
 impl<'a> PipelineStateContext<'a> {
@@ -368,11 +369,6 @@ impl<'a> PipelineStateContext<'a> {
     #[inline]
     pub(crate) fn inner(&self) -> &PipelineStateContextInner<'a> {
         &self.inner
-    }
-
-    #[inline]
-    pub(crate) fn inner_mut(&mut self) -> &mut PipelineStateContextInner<'a> {
-        &mut self.inner
     }
 }
 
@@ -382,6 +378,7 @@ pub trait PipelineStateObject: Default + Clone {
     /// The [`DynamicState`] kind of this state..
     const KIND: DynamicState;
 
+    /// Returns [`KIND`][Self::KIND].
     #[inline]
     fn kind(&self) -> DynamicState {
         Self::KIND
@@ -403,8 +400,8 @@ pub trait PipelineStateObject: Default + Clone {
     unsafe fn cmd_set_dynamic(
         &self,
         device: &Device,
-        command_buffer: CommandBuffer,
-        allocator: &impl Allocator,
+        command_buffer: &CommandBuffer,
+        allocator: &dyn Allocator,
     );
 }
 
@@ -443,6 +440,7 @@ macro_rules! state {
 
         impl $name {
 
+            #[allow(unused)]
             const NAME: &'static str = stringify!($name);
         }
 
@@ -515,8 +513,8 @@ macro_rules! enable_state {
                 unsafe fn cmd_set_dynamic(
                     &self,
                     device: &Device,
-                    command_buffer: CommandBuffer,
-                    _allocator: &impl Allocator,
+                    command_buffer: &CommandBuffer,
+                    _allocator: &dyn Allocator,
                 )
                 {
                     unsafe {
@@ -587,8 +585,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -646,8 +644,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -686,8 +684,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -743,8 +741,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -796,8 +794,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             if self.front == self.back &&
@@ -872,8 +870,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             if self.front == self.back &&
@@ -940,8 +938,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             if self.front == self.back &&
@@ -1003,8 +1001,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -1039,8 +1037,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -1075,8 +1073,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -1129,8 +1127,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -1202,8 +1200,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             if self.front == self.back &&
@@ -1310,8 +1308,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             unsafe {
@@ -1403,30 +1401,34 @@ pub mod pipeline_state {
                     self.attributes.len(), device.gpu_info().limits.max_vertex_input_attributes(),
                 ))?
             }
+            ctx.deny_non_zero_instance = None;
             if any_input_rate_divisor {
                 let properties = device
                     .get_feature(vk_14::vertex_attribute_instance_rate_divisor::NAME)
                     .ok_or_else(|| err!(
                         "`divisor` is not `1` and `vk_14::vertex_attribute_instance_rate_divisor` feature is not enabled"
                     ))?;
-                if zero_divisor {
-                    if !device.is_feature_enabled(vk_14::vertex_attribute_instance_rate_zero_divisor::NAME) {
-                        Err(err!(
-                            "`divisor` is zero and `vk_14::vertex_attribute_instance_divisor::zero_divisor` feature is not enabled"
-                        ))?
-                    }
-                    if !properties.supports_non_zero_first_instance &&
-                        let Some(d) = ctx.inner_mut().get_dynamic_mut()
-                    {
-                        for b in self.bindings.iter() {
-                            if b.divisor == 0 {
-                                d.deny_non_zero_instance.push(b.binding);
-                            }
-                        }
-                    }
-                } 
+                if zero_divisor
+                    && !device
+                        .is_feature_enabled(vk_14::vertex_attribute_instance_rate_zero_divisor::NAME)
+                {
+                    Err(err!(
+                        "`divisor` is zero and `vk_14::vertex_attribute_instance_divisor::zero_divisor` feature is not enabled"
+                    ))?
+                }
+                if !properties.supports_non_zero_first_instance
+                {
+                    let deny = ctx.deny_non_zero_instance.insert(FixedVec32::with_capacity_in(
+                        self.bindings.len(),
+                        ctx.alloc,
+                    ).unwrap());
+                    deny.extend(self.bindings
+                        .iter()
+                        .copied()
+                        .filter_map(|b| (b.binding != 1).then_some(b.binding)));
+                }
             }
-            for location in ctx.vertes_input_variables
+            for location in ctx.vertex_input_variables
                 .iter()
                 .copied()
                 .flatten()
@@ -1443,8 +1445,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            allocator: &dyn Allocator,
         ) {
             use tuhka::vk;
             let feature = device
@@ -1455,7 +1457,7 @@ pub mod pipeline_state {
                 allocator,
             ).expect("allocation failed");
             let mut attributes = FixedVec32::with_capacity_in(
-                self.attributes.len() as u32,
+                self.attributes.len(),
                 allocator,
             ).expect("allocation failed");
             bindings.extend(self.bindings.iter().map(|binding| vk::VertexInputBindingDescription2EXT
@@ -1518,8 +1520,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state2_patch_control_points::NAME)
@@ -1556,8 +1558,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state2_logic_op::NAME)
@@ -1592,8 +1594,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_tessellation_doman_origin::NAME)
@@ -1641,8 +1643,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_depth_clamp_enable::NAME)
@@ -1680,8 +1682,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_polygon_mode::NAME)
@@ -1719,8 +1721,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_rasterization_samples::NAME)
@@ -1772,8 +1774,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_sample_mask::NAME)
@@ -1817,8 +1819,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_alpha_to_coverage_enable::NAME)
@@ -1871,8 +1873,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_alpha_to_one_enable::NAME)
@@ -1923,8 +1925,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_logic_op_enable::NAME)
@@ -1960,7 +1962,10 @@ pub mod pipeline_state {
         }
 
         #[inline]
-        pub fn into_static(self, alloc: AnyAllocator) -> Result<ColorBlendEnable<'static>, <[bool] as ToOwnedIn<AnyAllocator>>::Error> {
+        pub(crate) fn into_static(
+            self,
+            alloc: AnyAllocator,
+        ) -> Result<ColorBlendEnable<'static>, <[bool] as ToOwnedIn<AnyAllocator>>::Error> {
             Ok(ColorBlendEnable {
                 enables: self.enables.into_static(alloc)?,
             })
@@ -1991,8 +1996,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_color_blend_enable::NAME)
@@ -2035,7 +2040,7 @@ pub mod pipeline_state {
         }
 
         #[inline]
-        pub fn into_static(self, alloc: AnyAllocator) -> Result<
+        pub(crate) fn into_static(self, alloc: AnyAllocator) -> Result<
             ColorBlendEquation<'static>,
             <[crate::ColorBlendEquation] as ToOwnedIn<AnyAllocator>>::Error
         > {
@@ -2085,8 +2090,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             use tuhka::vk::ColorBlendEquationEXT;
             let feature = device
@@ -2124,7 +2129,7 @@ pub mod pipeline_state {
         }
 
         #[inline]
-        pub fn into_static(self, alloc: AnyAllocator) -> Result<
+        pub(crate) fn into_static(self, alloc: AnyAllocator) -> Result<
             ColorWriteMask<'static>,
             <[crate::ColorComponents] as ToOwnedIn<AnyAllocator>>::Error
         > {
@@ -2164,8 +2169,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             use tuhka::vk::ColorComponentFlags;
             let feature = device
@@ -2247,8 +2252,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         ) {
             let feature = device
                 .get_feature(vk_ext::extended_dynamic_state3_line_rasterization_mode::NAME)
@@ -2323,8 +2328,8 @@ pub mod pipeline_state {
         unsafe fn cmd_set_dynamic(
             &self,
             device: &Device,
-            command_buffer: CommandBuffer,
-            _allocator: &impl Allocator,
+            command_buffer: &CommandBuffer,
+            _allocator: &dyn Allocator,
         )
         {
             let feature = device

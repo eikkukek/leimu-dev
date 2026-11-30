@@ -189,6 +189,7 @@ pub struct DeviceQueue {
     device_id: DeviceId,
     tag: CompactStr,
     handle: vk::Queue,
+    flags: QueueFlags,
     family_index: u32,
 }
 
@@ -204,6 +205,12 @@ impl DeviceQueue {
     #[inline]
     pub fn device_id(&self) -> DeviceId {
         self.device_id
+    }
+
+    /// Gets the [`QueueFlags`] describing the capabilities of this queue.
+    #[inline]
+    pub fn flags(&self) -> QueueFlags {
+        self.flags
     }
 
     /// Gets the queue family index of this queue.
@@ -426,7 +433,12 @@ impl Device {
         ))?;
         let mut discrete_priorities = Vec32::new();
         for next_q in queues {
-            if let Some(q) = gpu_info.queue_families.iter().find(|q| q.index == last_q.queue_family_index) {
+            let mut flags = QueueFlags::empty();
+            if let Some(q) = gpu_info.queue_families
+                .iter()
+                .find(|q| q.index == last_q.queue_family_index)
+            {
+                flags = q.flags;
                 if last_q.queue_priorities.len() as u32 > q.queue_count {
                     Err(err!(
                         "queue count of the queue family at index `{}` is `{}`, which is less than `queue_priorities.len()` `{}`",
@@ -451,8 +463,12 @@ impl Device {
                     last_q.queue_family_index,
                 ))?
             }
-            for (i, (&name, priority)) in last_q.queue_tags.iter().zip(&last_q.queue_priorities).enumerate() {
-                queue_indices_and_names.push((last_q.queue_family_index, i as u32, name));
+            for (i, (&name, priority)) in last_q
+                .queue_tags
+                .iter()
+                .zip(&last_q.queue_priorities).enumerate()
+            {
+                queue_indices_and_names.push((last_q.queue_family_index, i as u32, name, flags));
                 if !discrete_priorities.contains(&priority) {
                     discrete_priorities.push(priority);
                 }
@@ -470,6 +486,7 @@ impl Device {
                 .queue_priorities(&last_q.queue_priorities)
             );
         }
+        let mut q_flags = QueueFlags::empty();
         if let Some(q) = gpu_info.queue_families.iter().find(|q| q.index == last_q.queue_family_index) {
             if last_q.queue_priorities.len() as u32 > q.queue_count {
                 Err(err!(
@@ -477,6 +494,7 @@ impl Device {
                     q.index, q.queue_count, last_q.queue_priorities.len(),
                 ))?
             }
+            q_flags = q.flags;
         } else {
             Err(err!(
                 "no queue family with index `{}` exists in the GPU",
@@ -490,7 +508,7 @@ impl Device {
             ))?
         }
         for (i, (&name, priority)) in last_q.queue_tags.iter().zip(&last_q.queue_priorities).enumerate() {
-            queue_indices_and_names.push((last_q.queue_family_index, i as u32, name));
+            queue_indices_and_names.push((last_q.queue_family_index, i as u32, name, q_flags));
             if !discrete_priorities.contains(&priority) {
                 discrete_priorities.push(priority);
             }
@@ -558,7 +576,7 @@ impl Device {
         let guard = Guard(&instance, functions);
         let device_id = DeviceId::next();
         let mut queues = HashSet::new();
-        for (family_index, queue_index, name) in queue_indices_and_names {
+        for (family_index, queue_index, name, flags) in queue_indices_and_names {
             let handle = unsafe {
                 guard.1.get_device_queue(family_index, queue_index)
             };
@@ -566,6 +584,7 @@ impl Device {
                 device_id,
                 tag: name.into(),
                 handle,
+                flags,
                 family_index,
             };
             if !queues.insert(queue) {
@@ -580,6 +599,7 @@ impl Device {
                     device_id,
                     tag: alias.into(),
                     handle: queue.handle,
+                    flags: queue.flags,
                     family_index: queue.family_index,
                 }) {
                     Err(err!(

@@ -540,6 +540,14 @@ pub(super) mod prelude {
         SampleRateShadingNotEnabled,
         /// Indicates that `min_sample_shading` is not in the range `0.0..=1.0`.
         MinSampleShadingNotInRange(f32),
+        /// Indicates that the [depth format] doesn't have a depth aspect.
+        ///
+        /// [depth format]: PipelineAttachmentFormats::depth
+        InvalidDepthFormat(Format),
+        /// Indicates that the [stencil format] doesn't have a stencil aspect.
+        ///
+        /// [stencil format]: PipelineAttachmentFormats::depth
+        InvalidStencilFormat(Format),
         /// Indicates that `vkCreateGraphicsPipelines` failed.
         VulkanError(tuhka::vk::Result),
     }
@@ -572,6 +580,12 @@ pub(super) mod prelude {
                 },
                 Self::MinSampleShadingNotInRange(shading) => {
                     write!(f, "`min_sample_shading` `{shading}` is not in the range `0.0..=1.0")
+                },
+                Self::InvalidDepthFormat(format) => {
+                    write!(f, "`depth` format `{format}` doesn't have a depth component")
+                },
+                Self::InvalidStencilFormat(format) => {
+                    write!(f, "`stencil` format `{format}` doesn't have a depth component")
                 },
                 Self::VulkanError(_) => {
                     write!(f, "failed to create `vkCreateGraphicsPipelines` failed")
