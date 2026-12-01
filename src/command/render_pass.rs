@@ -1,5 +1,7 @@
 use std::alloc::Global;
-use core::num::NonZeroU32;
+use core::{
+    num::NonZeroU32,
+};
 
 use tuhka::vk;
 
@@ -969,13 +971,14 @@ pub struct RenderPassAttributes<'a, 'b> {
     /// These are the `Output` variables in a fragment shader.
     ///
     /// # Valid usage
-    /// In addition to the valid usages documented in [`ColorAttachment::new`]:
+    /// In addition to the [valid usages] of in `ColorAttachment`:
     /// - Each color attachment **must** have the same number of samples, and that number **must**
     ///   be the same as the number of samples in [`depth_stencil_attachments`], and
     /// - the sample count of these attachments **must** be contained in
     ///   [`GpuLimits::framebuffer_color_samples`]
     ///
     /// [`depth_stencil_attachments`]: Self::depth_stencil_attachments
+    /// [valid usages]: ColorAttachment#valid-usage
     pub color_attachments: &'a [ColorAttachment<'b>],
     /// Specifies the depth and stencil attachments.
     ///
@@ -990,7 +993,11 @@ pub struct RenderPassAttributes<'a, 'b> {
 
 enum BoundPipeline<'a> {
     None,
-    Vertex(&'a VertexPipeline, PipelineStateContext<'a>),
+    Vertex {
+        pipeline: &'a VertexPipeline,
+        ctx: PipelineStateContext<'a>,
+        descriptor_status: FixedVec32<DescriptorBindingStatus, &'a dyn Allocator>,
+    },
 }
 
 impl<'a> BoundPipeline<'a> {
@@ -1007,21 +1014,39 @@ impl<'a> BoundPipeline<'a> {
             line_rasterization_mode: pipeline.initial_state().line_rasterization_mode.mode,
             stippled_lines: pipeline.initial_state().line_stipple_enable.enable,
             vertex_input_variables: pipeline.vertex_input_variables(),
-            deny_non_zero_instance: Some(pipeline
-                .initial_deny_non_zero_instance()
-                .iter()
-                .copied()
-                .collect_in(alloc)
-                .unwrap(),
-            ),
+            deny_non_zero_first_instance: pipeline
+                .initial_deny_non_zero_first_instance(),
             alloc,
         };
-        Self::Vertex(pipeline, ctx)
+        let layout = pipeline.layout();
+        Self::Vertex {
+            pipeline,
+            ctx,
+            descriptor_status: layout
+                .resources()
+                .iter()
+                .map(|r| DescriptorBindingStatus {
+                    set: r.set,
+                    binding: r.binding,
+                    is_bound: false,
+                }).collect_in(alloc).unwrap(),
+        }
     }
 
     #[inline]
-    fn ctx(&mut self) -> Option<&mut PipelineStateContext<'a>> {
-        let Self::Vertex(_, ctx) = self else {
+    fn ctx_and_desc_status(&self) -> Option<(
+        &PipelineStateContext<'a>,
+        &[DescriptorBindingStatus],
+    )> {
+        let Self::Vertex { ctx, descriptor_status, .. } = self else {
+            None?
+        };
+        Some((ctx, descriptor_status))
+    }
+
+    #[inline]
+    fn ctx_mut(&mut self) -> Option<&mut PipelineStateContext<'a>> {
+        let Self::Vertex { ctx, .. } = self else {
             None?
         };
         Some(ctx)
@@ -1396,14 +1421,50 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
                     }]
                 );
         }
+        self.recorder.command_buffer.bound_vertex_pipelines.push(pipeline.clone());
         self.bound_pipeline = BoundPipeline::vertex(pipeline, alloc);
         Ok(())
     }
 
-    pub fn draw_bufferless(
+    /// Returns [`GeneralPipelineCommands`], which **can** be used to bind shader resources.
+    pub fn pipeline_commands(&mut self) -> GeneralPipelineCommands<'_, 'b> {
+        GeneralPipelineCommands {
+            commands: self,
+        }
+    }
+
+    /// Issues a draw call.
+    ///
+    /// # Valid usage
+    /// - A pipeline **must** have been bound with [`bind_vertex_pipeline`].
+    /// - All bindings in all sets of the current [`PipelineLayout`] **must** have been bound.
+    ///
+    /// [`bind_vertex_pipeline`]: Self::bind_vertex_pipeline
+    pub fn draw(
         &self,
         vertex_count: u32,
+        instance_count: u32,
+        first_vertex: u32,
+        first_instance: u32,
     ) -> Result<(), Error> {
+        let (ctx, status) = self.bound_pipeline
+            .ctx_and_desc_status()
+            .ok_or_else(|| err!(
+                "attempting to `draw` without a pipeline bound"
+            ))?;
+        if ctx.deny_non_zero_first_instance
+            && first_instance != 0
+        {
+            Err(err!(
+                "non-zero first instance is not allowed, but `first_instance` is `{first_instance}`",
+            ))?
+        }
+        if let Some(status) = status.iter().find(|status| !status.is_bound) {
+            Err(err!(
+                "no resource bound in binding `{}` in set `{}`",
+                status.binding, status.set,
+            ))?
+        }
         let command_buffer = self.recorder
             .command_buffer
             .handle();
@@ -1413,18 +1474,49 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
             .device();
         unsafe {
             device.functions()
-                .cmd_bind_vertex_buffers2(
-                    command_buffer,
-                    0, &[], &[],
-                    None, None
-                );
-            device.functions()
                 .cmd_draw(
                     command_buffer,
                     vertex_count,
-                    1, 0, 0,
+                    instance_count, 
+                    first_vertex,
+                    first_instance,
                 );
         }
         Ok(())
+    }
+}
+
+impl<'a, 'b, 'buffer> PipelineCommands<'b> for ActiveRenderPass<'a, 'b, 'buffer> {
+
+    fn allocator(&self) -> &'b dyn Allocator {
+        *self.color_attachments.allocator()
+    }
+
+    fn pipeline_layout(&self) -> Option<&PipelineLayout> {
+        let BoundPipeline::Vertex { pipeline, .. } = 
+        &self.bound_pipeline else {
+            None?
+        };
+        Some(pipeline.layout())
+    }
+
+    fn bind_point(&self) -> vk::PipelineBindPoint {
+        vk::PipelineBindPoint::GRAPHICS
+    }
+
+    fn command_buffer(&self) -> &CommandBuffer {
+        self.recorder.command_buffer
+    }
+
+    fn command_buffer_mut(&mut self) -> &mut CommandBuffer {
+        self.recorder.command_buffer
+    }
+
+    fn descriptor_status_mut(&mut self) -> &mut [DescriptorBindingStatus] {
+        let BoundPipeline::Vertex { descriptor_status, .. } = 
+        &mut self.bound_pipeline else {
+            panic!("invalid usage of `PipelineCommands`")
+        };
+        descriptor_status
     }
 }

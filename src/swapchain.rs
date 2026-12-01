@@ -149,7 +149,7 @@ impl Drop for Inner<'_> {
     }
 }
 
-/// Specifies parameters for [`Swapchain::present`].
+/// Specifies parameters for [`Swapchain::configure`].
 pub struct PresentParameters<'a> {
     /// The current width of the window [surface] is created for.
     ///

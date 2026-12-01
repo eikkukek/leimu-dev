@@ -114,7 +114,7 @@ struct Inner {
     stencil_format: Format,
     view_mask: Option<NonZeroU32>,
     layout: PipelineLayout,
-    deny_non_zero_instance: Vec32<u32>,
+    deny_non_zero_first_instance: bool,
 }
 
 impl Drop for Inner {
@@ -246,7 +246,7 @@ impl VertexPipeline {
             line_rasterization_mode: initial_state.line_rasterization_mode.0.mode,
             stippled_lines: initial_state.line_stipple_enable.0.enable,
             vertex_input_variables: vertex.inputs(),
-            deny_non_zero_instance: None,
+            deny_non_zero_first_instance: false,
             alloc: &Global,
         };
         macro_rules! check_state {
@@ -552,13 +552,7 @@ impl VertexPipeline {
                     )
             }).map_err(VertexPipelineError::VulkanError)
         }?;
-        let deny_non_zero_instance = ctx
-            .deny_non_zero_instance
-            .take()
-            .map(|v| unsafe {
-                let (ptr, len, cap) = v.into_parts();
-                Vec32::from_parts(ptr, len, cap)
-            }).unwrap_or_default();
+        let deny_non_zero_instance = ctx.deny_non_zero_first_instance;
         drop(ctx);
         drop(shader_stage_infos);
         Ok(Self { inner: Inner {
@@ -586,8 +580,14 @@ impl VertexPipeline {
                 .render_formats
                 .view_mask,
             layout: pipeline_layout,
-            deny_non_zero_instance,
+            deny_non_zero_first_instance: deny_non_zero_instance,
         }.arced()})
+    }
+    
+    /// Returns the [`PipelineLayout`] used to create this pipeline.
+    #[inline]
+    pub fn layout(&self) -> &PipelineLayout {
+        &self.inner.layout
     }
 
     /// Returns the initial state of this pipeline.
@@ -644,19 +644,18 @@ impl VertexPipeline {
         vertex.inputs()
     }
 
-    /// Returns a slice over the vertex input bindings numbers for which non-zero instance is
-    /// denied.
+    /// Returns whether a non-zero instance is allowed when drawing using this pipeline in its
+    /// initial state.
     ///
     /// If the [`supports_non_zero_first_instance`][1] property of
     /// [`vk_14::vertex_attribute_instance_rate_divisor`] is `false` and a vertex binding has the
-    /// [`divisor`][2] field set to a value different from one, this slice will contain that
-    /// binding number.
+    /// [`divisor`][2] field set to a value different from one, this will return `true`.
     ///
     /// [1]:
     /// vk_14::vertex_attribute_instance_rate_divisor::Properties::supports_non_zero_first_instance
     /// [2]: VertexInputBindingDescription::divisor
     #[inline]
-    pub fn initial_deny_non_zero_instance(&self) -> &[u32] {
-        &self.inner.deny_non_zero_instance
+    pub fn initial_deny_non_zero_first_instance(&self) -> bool {
+        self.inner.deny_non_zero_first_instance
     }
 }

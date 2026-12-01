@@ -19,6 +19,7 @@ struct ImageRangeStates {
 #[derive(Default)]
 pub(super) struct ResourceStateCache {
     images: IndexMap<Image, ImageRangeStates>,
+    buffers: IndexMap<Buffer, BufferState>,
 }
 
 impl ResourceStateCache {
@@ -44,7 +45,23 @@ impl ResourceStateCache {
             });
     }
 
-    /// Returns a vector of signal semaphores, where the first semaphore is `cb_signal`.
+    #[inline]
+    pub fn insert_buffer(
+        &mut self,
+        buffer: Buffer,
+        state: BufferState,
+    ) {
+        self.buffers
+            .entry(buffer)
+            .and_modify(|old_state| {
+                *old_state = BufferState {
+                    queue_family_index: state.queue_family_index,
+                    stage: old_state.stage | state.stage,
+                    access: old_state.access | state.access,
+                }
+            }).or_insert(state);
+    }
+
     unsafe fn pipeline_barriers<A: Allocator>(
         &mut self,
         poll_id: u64,
@@ -53,7 +70,9 @@ impl ResourceStateCache {
         allocator: A,
     ) -> Result<FixedVec32<(vk::Semaphore, u64), A>, AllocError> {
         let mut signal_semaphores = FixedVec32::with_capacity_in(
-            self.images.len() as u32 + additional_cap,
+            self.images.len() as u32
+            + self.buffers.len() as u32
+            + additional_cap,
             allocator,
         ).map_err(|_| AllocError)?;
         for (image, ranges) in &self.images {
@@ -72,12 +91,22 @@ impl ResourceStateCache {
                 signal_semaphores.push(s);
             }
         }
+        for (buffer, state) in &self.buffers {
+            let mut scoped = unsafe {
+                buffer.scoped(poll_id, command_buffer)
+            };
+            scoped.set_state(*state);
+            if let Some(s) = scoped.signal_semaphore {
+                signal_semaphores.push(s);
+            }
+        }
         Ok(signal_semaphores)
     }
 
     #[inline]
     unsafe fn reset(&mut self) {
         self.images.clear();
+        self.buffers.clear();
     }
 }
 
@@ -94,6 +123,7 @@ pub struct CommandBuffer {
     binary_semaphore: Option<vk::Semaphore>,
     pub(super) state_cache: Option<ResourceStateCache>,
     pub(super) is_executable: bool,
+    pub(super) bound_vertex_pipelines: Vec<VertexPipeline>,
     is_polled: bool,
 }
 
@@ -131,6 +161,7 @@ impl CommandBuffer {
             is_executable: false,
             is_polled: false,
             state_cache: Some(default()),
+            bound_vertex_pipelines: vec![],
         }
     }
 
@@ -225,6 +256,7 @@ impl CommandBuffer {
             self.state_cache
                 .as_mut().unwrap()
                 .reset();
+            self.bound_vertex_pipelines.clear();
             Ok(true)
         }
     }

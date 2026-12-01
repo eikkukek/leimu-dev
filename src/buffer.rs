@@ -5,6 +5,8 @@ use std::alloc;
 use core::{
     ptr::NonNull,
     mem::DropGuard,
+    hash::{Hash, self},
+    time::Duration,
     slice,
 };
 
@@ -13,10 +15,73 @@ use tuhka::vk;
 use crate::*;
 
 use sync::atomic::{self, AtomicU64};
+use sync::{Mutex, MutexGuard};
 
 use mem::pack::{pack_alloc, pack_block};
 
 pub use map::*;
+
+#[derive(Clone, Copy)]
+pub(crate) struct BufferState {
+    pub queue_family_index: u32,
+    pub stage: vk::PipelineStageFlags2,
+    pub access: vk::AccessFlags2,
+}
+
+pub(crate) struct BufferScoped<'a> {
+    buffer: &'a Buffer,
+    state: Option<BufferState>,
+    lock: MutexGuard<'a, BufferState>,
+    command_buffer: vk::CommandBuffer,
+    pub signal_semaphore: Option<(vk::Semaphore, u64)>,
+}
+
+impl<'a> BufferScoped<'a> {
+
+    #[inline]
+    pub fn set_state(
+        &mut self,
+        state: BufferState,
+    ) {
+        self.state = Some(state);
+    }
+}
+
+impl<'a> Drop for BufferScoped<'a> {
+
+    fn drop(&mut self) {
+        unsafe {
+            if let Some(state) = self.state {
+                let lock = &mut *self.lock;
+                let device = self.buffer.device().clone();
+                let command_buffer = self.command_buffer;
+                let memory_barrier = vk::BufferMemoryBarrier2 {
+                    src_stage_mask: lock.stage,
+                    src_access_mask: lock.access,
+                    dst_stage_mask: state.stage,
+                    dst_access_mask: state.access,
+                    src_queue_family_index: lock.queue_family_index,
+                    dst_queue_family_index: if lock.queue_family_index != vk::QUEUE_FAMILY_IGNORED {
+                        state.queue_family_index
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    },
+                    buffer: self.buffer.handle(),
+                    offset: 0,
+                    size: self.buffer.size(),
+                    ..Default::default()
+                };
+                device.functions()
+                    .cmd_pipeline_barrier2(
+                        command_buffer,
+                        &vk::DependencyInfo::default()
+                            .buffer_memory_barriers(&[memory_barrier])
+                    );
+                *lock = state;
+            } 
+        }
+    }
+}
 
 /// Specifies parameters for [`Buffer`] creation.
 ///
@@ -35,14 +100,24 @@ impl BufferAttributes<'_> {
     }
 }
 
+crate::__id!(
+    /// A unique [`Buffer`] identifier.
+    BufferId
+);
+
 struct Inner {
     device: Device,
+    id: BufferId,
     handle: vk::Buffer,
     ref_count: AtomicU64,
     usage: BufferUsages,
     size: DeviceSize,
     memory: MemoryAllocation,
     pack_layout: alloc::Layout,
+    semaphore_handle: vk::Semaphore,
+    semaphore_value: AtomicU64,
+    state: Mutex<BufferState>,
+    last_poll_id: Mutex<u64>,
 }
 
 /// A GPU-accessible buffer.
@@ -118,19 +193,39 @@ impl Buffer
                     cb,
                 )
         }).describe_err("failed to create `VkBuffer`")?;
-        let mut guard = DropGuard::new((&device, handle, None),
-            |(device, handle, memory)| unsafe {
-                device.use_allocation_callbacks(|cb| { device.functions()
-                    .destroy_buffer(
-                        handle,
-                        cb
-                    )
+        let mut guard = DropGuard::new((&device, handle, None, None),
+            |(device, handle, memory, semaphore)| unsafe {
+                device.use_allocation_callbacks(|allocator| {
+                    device.functions()
+                        .destroy_buffer(
+                            handle,
+                            allocator
+                        );
+                    if let Some(semaphore) = semaphore {
+                        device.functions()
+                            .destroy_semaphore(
+                                semaphore,
+                                allocator
+                            );
+                    }
                 });
                 if let Some(mem) = memory {
                     device.deallocate_memory(mem);
                 }
             }
         );
+        let semaphore_handle = device.use_allocation_callbacks(|allocator| unsafe {
+            let mut timeline_info = vk::SemaphoreTypeCreateInfo
+                ::default()
+                .semaphore_type(vk::SemaphoreType::TIMELINE);
+            device.functions()
+                .create_semaphore(
+                    &vk::SemaphoreCreateInfo::default()
+                        .push_next(&mut timeline_info),
+                        allocator
+                    )
+        }).describe_err("failed to create `VkSemaphore`")?;
+        guard.3 = Some(semaphore_handle);
         let memory_requirements = unsafe {
             device.functions()
                 .get_buffer_memory_requirements(handle)
@@ -185,12 +280,21 @@ impl Buffer
         unsafe {
             inner.write(Inner {
                 device,
+                id: BufferId::next(),
                 handle,
                 ref_count: AtomicU64::new(1),
                 memory,
                 usage: attributes.usage,
                 size: attributes.size,
                 pack_layout: pack_allocation.1,
+                semaphore_handle,
+                semaphore_value: AtomicU64::new(0),
+                state: Mutex::new(BufferState {
+                    queue_family_index: vk::QUEUE_FAMILY_IGNORED,
+                    stage: vk::PipelineStageFlags2::NONE,
+                    access: vk::AccessFlags2::NONE,
+                }),
+                last_poll_id: Mutex::new(1),
             });
         }
         if let Some(tag) = attributes.tag {
@@ -203,11 +307,26 @@ impl Buffer
         })
     }
 
+    #[inline]
+    unsafe fn inner(&self) -> &Inner {
+        unsafe {
+            self.inner.as_ref()
+        }
+    }
+
     /// Gets the [`Device`] used to create this buffer.
     #[inline]
     pub fn device(&self) -> &Device {
         unsafe {
             &self.inner.as_ref().device
+        }
+    }
+
+    /// Gets the unique [`BufferId`] assigned to this buffer.
+    #[inline]
+    pub fn id(&self) -> BufferId {
+        unsafe {
+            self.inner.as_ref().id
         }
     }
 
@@ -279,7 +398,17 @@ impl Buffer
     /// Maps the buffer and passes [`MappedBuffer`] to the given closure, unmapping the memory
     /// after.
     ///
-    /// The closure is executed as soon as the buffer is not in use by the GPU.
+    /// The closure is executed as soon as the buffer is not in use by the GPU and blocks the thread
+    /// until then (or until `timeout` is reached).
+    ///
+    /// # Parameters
+    /// - `map_mode`: A [`MapMode`] value specifying whether to read or write to the buffer.
+    /// - `timeout`: A [`Duration`] value specifying how long to wait for availability.
+    ///
+    /// # Returns
+    /// Returns `Ok(true)` if the mapping was successful and the closure was ran successfully, or
+    /// `Ok(false)` if `timeout` was reached. Otherwise returns an `Err` if the closure failed,
+    /// [validation failed] or a Vulkan error occurred.
     ///
     /// # Valid usage
     /// - The buffer memory backing **must** be mappable (e.g. by specifying `HostVisible*`
@@ -287,24 +416,44 @@ impl Buffer
     ///   memory type, but you should **not** rely on that.
     ///
     /// [1]: MemoryType::DeviceLocal
+    /// [validation failed]: Buffer#method.map#valid-usage
     #[inline]
-    pub fn map<F>(&self, map_mode: MapMode, f: F)
+    pub fn map<F>(
+        &self,
+        map_mode: MapMode,
+        timeout: Duration,
+        f: F
+    ) -> Result<bool, Error>
         where
-            F: FnOnce(Result<MappedBuffer<'_>, Error>) -> Result<(), Error> + Send + 'static
+            F: FnOnce(MappedBuffer<'_>) -> Result<(), Error>
     {
         let device = self.device();
         let memory = self.memory();
+        let inner = unsafe { self.inner() };
+        let _state = inner.state.lock();
         if !device
             .gpu_info()
             .memory_properties
             .memory_types[memory.memory_type_index as usize]
             .property_flags.contains(vk::MemoryPropertyFlags::HOST_VISIBLE)
         {
-            f(Err(err!(
+            Err(err!(
                 "`Buffer` `{}` is non-mappable",
                 self.tag().unwrap_or("unnamed"),
-            ))).unwrap();
-            return
+            ))?
+        }
+        let res = unsafe { self
+            .device()
+            .functions()
+            .wait_semaphores(
+                &vk::SemaphoreWaitInfo::default()
+                    .semaphores(&[inner.semaphore_handle])
+                    .values(&[inner.semaphore_value.load(atomic::Ordering::Acquire)]),
+                timeout.as_nanos() as u64,
+            ).describe_err("`vkWaitSemaphores` failed")?
+        };
+        if res != vk::Result::SUCCESS {
+            return Ok(false)
         }
         struct UnmapGuard<'a>(&'a Buffer);
         impl Drop for UnmapGuard<'_> {
@@ -335,9 +484,7 @@ impl Buffer
                         .functions()
                         .invalidate_mapped_memory_ranges(&[memory_range])
                     {
-                        f(Err(Error::new(Some(err), "failed to invalidate memory ranges")))
-                            .unwrap();
-                        return;
+                        Err(Error::new(Some(err), "failed to invalidate memory ranges"))?
                     }
                 }
                 let mapped = MappedBuffer {
@@ -346,18 +493,47 @@ impl Buffer
                     range: memory.size,
                     mode: map_mode,
                 };
-                f(Ok(mapped)).unwrap();
+                f(mapped).unwrap();
                 unsafe {
                     device
                         .functions()
                         .flush_mapped_memory_ranges(&[memory_range])
                         .unwrap()
                 }
+                Ok(true)
             },
             Err(err) => {
-                f(Err(Error::new(Some(err), "failed to map `VkMemory`")))
-                    .unwrap();
+                Err(Error::new(Some(err), "failed to map `VkMemory`"))
             },
+        }
+    }
+
+    pub(crate) unsafe fn scoped<'a>(
+        &'a self,
+        poll_id: u64,
+        command_buffer: vk::CommandBuffer,
+    ) -> BufferScoped<'a> {
+        unsafe {
+        let mut last_poll_id = self.inner().last_poll_id.lock();
+        let mut signal_semaphore = None;
+        if *last_poll_id != poll_id {
+            if *last_poll_id < poll_id {
+                *last_poll_id = poll_id;
+            }
+            signal_semaphore = Some((
+                self.inner().semaphore_handle,
+                self.inner().semaphore_value.fetch_add(
+                    1, atomic::Ordering::Relaxed
+                ) + 1,
+            ));
+        }
+        BufferScoped {
+            buffer: self,
+            lock: self.inner().state.lock(),
+            state: None,
+            command_buffer,
+            signal_semaphore,
+        }
         }
     }
 }
@@ -389,13 +565,21 @@ impl Drop for Buffer
                 .ref_count
                 .fetch_sub(1, atomic::Ordering::AcqRel);
             if ref_count == 1 {
-                self.device().use_allocation_callbacks(|cb| self.device()
-                    .functions()
-                    .destroy_buffer(
-                        self.handle(),
-                        cb,
-                    )
-                );
+                self.device().use_allocation_callbacks(|cb| {
+                    self.device()
+                        .functions()
+                        .destroy_buffer(
+                            self.handle(),
+                            cb,
+                        );
+                    self.device()
+                        .functions()
+                        .destroy_semaphore(
+                            self.inner.as_ref()
+                                .semaphore_handle,
+                                cb
+                            );
+                });
                 self.device()
                     .deallocate_memory(*self.memory());
                 let pack_layout = self.inner.as_ref().pack_layout;
@@ -409,6 +593,24 @@ impl Drop for Buffer
         }
     }
 }
+
+impl Hash for Buffer {
+
+    #[inline]
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        self.id().hash(state);
+    }
+}
+
+impl PartialEq for Buffer {
+    
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+}
+
+impl Eq for Buffer {}
 
 /*
 pub struct BufferViewAttributes {

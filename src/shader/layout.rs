@@ -348,6 +348,7 @@ struct Inner {
     ref_count: AtomicU64,
     ty: PipelineLayoutType,
     handle: vk::PipelineLayout,
+    push_descriptor_sets: NonNull<[bool]>,
     resources: NonNull<[ShaderResource]>,
     push_constants: NonNull<[PushConstantRange]>,
     set_layouts: NonNull<[vk::DescriptorSetLayout]>,
@@ -439,7 +440,7 @@ impl PipelineLayout {
         device: Device,
         attributes: PipelineLayoutAttributes<'_>,
         allocator: AnyAllocator,
-        tmp_allocator: &(impl Allocator + ?Sized),
+        tmp_alloc: &(impl Allocator + ?Sized),
     ) -> Result<Self, PipelineLayoutError> {
         if let Some(tag) = attributes.tag {
             log::info!("validating `PipelineLayout` `{tag}`");
@@ -464,6 +465,7 @@ impl PipelineLayout {
         let mut set_layouts = NonNull::<vk::DescriptorSetLayout>::dangling();
         let mut resources = NonNull::<ShaderResource>::dangling();
         let mut push_constants = NonNull::<PushConstantRange>::dangling();
+        let mut push_descriptor_sets = NonNull::<bool>::dangling();
         let mut tag_slice_ptr = None;
         let allocation =
         if let Some(tag) = attributes.tag {
@@ -472,9 +474,10 @@ impl PipelineLayout {
                 &allocator,
                 [
                     pack_block(&mut inner, 1).unwrap(),
-                    pack_block(&mut set_layouts, push_constant_count).unwrap(),
+                    pack_block(&mut set_layouts, set_count as usize).unwrap(),
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
+                    pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
                     pack_block(&mut tag_ptr, tag.len()).unwrap(),
                 ]
             ).expect("allocation with `allocator` failed");
@@ -495,9 +498,10 @@ impl PipelineLayout {
                 &allocator,
                 [
                     pack_block(&mut inner, 1).unwrap(),
-                    pack_block(&mut set_layouts, push_constant_count).unwrap(),
+                    pack_block(&mut set_layouts, set_count as usize).unwrap(),
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
+                    pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
                 ]
             ).expect("allocation with `allocator` failed")
         };
@@ -513,9 +517,10 @@ impl PipelineLayout {
                 FixedVec32::from_parts(resources, 0, resource_count as u32),
                 FixedVec32::from_parts(push_constants, 0, push_constant_count as u32),
                 FixedVec32::from_parts(set_layouts, 0, set_count),
+                FixedVec32::from_parts(push_descriptor_sets, 0, set_count),
                 true,
             )},
-            |(mut a, b, c, clear)| {
+            |(mut a, b, c, d, clear)| {
                 // only `ShaderResource` needs drop.
                 if clear {
                     a.clear();
@@ -523,6 +528,7 @@ impl PipelineLayout {
                 forget(a);
                 forget(b);
                 forget(c);
+                forget(d);
             }
         );
         static SHADER_STAGES: [ExecutionModel; ExecutionModel::VARIANT_COUNT] = [
@@ -812,12 +818,13 @@ impl PipelineLayout {
                 } else {
                     0
                 };
+            v.3.push(attrs.push_descriptor);
             let binding_count = v.0
                 .iter()
                 .filter(|r| r.set == i)
                 .count_u32();
             let mut bindings = FixedVec32
-                ::with_capacity_in(binding_count, &tmp_allocator)
+                ::with_capacity_in(binding_count, &tmp_alloc)
                 .unwrap();
             let mut num_push_descriptors = 0;
             for r in v.0
@@ -868,7 +875,7 @@ impl PipelineLayout {
         }
         let mut pcs = FixedVec32::with_capacity_in(
             vecs.1.len(),
-            tmp_allocator
+            tmp_alloc
         ).unwrap();
         pcs.extend(vecs.1.iter().map(|pc| vk::PushConstantRange {
             stage_flags: pc.exec_model.into(),
@@ -886,7 +893,7 @@ impl PipelineLayout {
                 ).describe_err("failed to create `VkPipelineLayout`")
                 .map_err(PipelineLayoutError::Internal)
         })?;
-        vecs.3 = false;
+        vecs.4 = false;
         let pack_layout = DropGuard::dismiss(alloc_guard).1;
         DropGuard::dismiss(set_guard);
         drop(shaders);
@@ -905,6 +912,10 @@ impl PipelineLayout {
                     vecs.1.len() as usize,
                 ),
                 set_layouts,
+                push_descriptor_sets: NonNull::slice_from_raw_parts(
+                    push_descriptor_sets,
+                    vecs.3.len() as usize
+                ),
                 pack_layout,
             });
         }
@@ -970,6 +981,16 @@ impl PipelineLayout {
     pub fn push_constant_ranges(&self) -> &[PushConstantRange] {
         unsafe {
             self.inner().push_constants
+                .as_ref()
+        }
+    }
+
+    /// Returns a slice over boolean values indicating which sets were created with the
+    /// [`PipelineLayoutSetAttributes::push_descriptor`] set to `true`.
+    #[inline]
+    pub fn push_descriptor_sets(&self) -> &[bool] {
+        unsafe {
+            self.inner().push_descriptor_sets
                 .as_ref()
         }
     }

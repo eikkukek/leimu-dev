@@ -106,6 +106,19 @@ impl From<ExecutionModel> for vk::ShaderStageFlags {
         STAGES[value as usize]
     }
 }
+impl From<ExecutionModel> for vk::PipelineStageFlags2 {
+    #[inline]
+    fn from(value: ExecutionModel) -> Self {
+        static STAGES: [vk::PipelineStageFlags2; ExecutionModel::VARIANT_COUNT] = [
+            vk::PipelineStageFlags2::VERTEX_SHADER,
+            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            vk::PipelineStageFlags2::COMPUTE_SHADER,
+            vk::PipelineStageFlags2::TASK_SHADER_EXT,
+            vk::PipelineStageFlags2::MESH_SHADER_EXT,
+        ];
+        STAGES[value as usize]
+    }
+}
 impl From<ExecutionModel> for op::ExecutionModel {
     #[inline]
     fn from(value: ExecutionModel) -> Self {

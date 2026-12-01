@@ -1,0 +1,168 @@
+use tuhka::vk;
+
+use crate::*;
+use mem::alloc_vec::FixedVec32;
+
+pub(crate) struct DescriptorBindingStatus {
+    pub set: u32,
+    pub binding: u32,
+    pub is_bound: bool,
+}
+
+pub(crate) trait PipelineCommands<'a> {
+
+    fn allocator(&self) -> &'a dyn Allocator;
+    fn pipeline_layout(&self) -> Option<&PipelineLayout>;
+    fn bind_point(&self) -> vk::PipelineBindPoint;
+    fn command_buffer(&self) -> &CommandBuffer;
+    fn command_buffer_mut(&mut self) -> &mut CommandBuffer;
+    fn descriptor_status_mut(&mut self) -> &mut [DescriptorBindingStatus];
+}
+
+/// A generic structs, which holds
+pub struct GeneralPipelineCommands<'a, 'b> {
+    pub(super) commands: &'a mut dyn PipelineCommands<'b>,
+}
+
+impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
+{
+   
+    /// Pushes a resource binding directly to the command buffer.
+    ///
+    /// # Valid usage
+    /// - A pipeline **must** be currently bound.
+    /// - There **must** exist a resource with the `set` and `binding` in the currently bound
+    ///   pipeline's [`PipelineLayout`], and:
+    ///     - the set **must** have been created with the
+    ///       [`PipelineLayoutSetAttributes::push_descriptor`] set to `true`, and
+    ///     - the binding **must** be compatible with `resources` as described in the
+    ///       `Applicable descriptor types` section of the variant, and
+    ///     - the number of resources in `resources` **must** be equal to the number of resources in
+    ///       the binding.
+    #[inline]
+    pub fn push_resource_binding(
+        &mut self,
+        set: u32,
+        binding: u32,
+        resources: BindingResources,
+    ) -> Result<(), Error> {
+        let layout = self.commands
+            .pipeline_layout()
+            .ok_or_else(|| err!("no pipeline bound"))?
+            .clone();
+        let Some(binding) = layout
+            .resources()
+            .iter()
+            .find(|r| r.set == set && r.binding == binding)
+        else {
+            Err(err!(
+                "no resource with set `{set}' and binding `{binding}` found in the pipeline layout"
+            ))?
+        };
+        if !layout.push_descriptor_sets()[set as usize] {
+            Err(err!(
+                "set `{set}` is not a push descriptor set",
+            ))?
+        }
+        let alloc = self.commands.allocator();
+        match resources {
+            BindingResources::Buffer(bufs) => {
+                if !matches!(
+                    binding.ty,
+                    DescriptorType::UniformBuffer |
+                    DescriptorType::StorageBuffer
+                ) {
+                    Err(err!(
+                        "`BindingResources::Buffer` provided, but descriptor type is not {}",
+                        "`UniformBuffer` or `StorageBuffer`",
+                    ))?
+                }
+                let count = __variant_some!(ShaderResourceCount::Static = binding.count)
+                    .unwrap();
+                if bufs.len() != count as usize
+                {
+                    Err(err!(
+                        "pipeline binding count `{count}` is not the same as `BindingResource::Buffer` count",
+                    ))?
+                }
+                let mut err = None;
+                let mut buffer_infos = FixedVec32::with_capacity_in(
+                    bufs.len() as u32,
+                    alloc
+                ).unwrap();
+                let queue_family_index = self.commands
+                    .command_buffer().pool()
+                    .queue().family_index();
+                let cache = self.commands.command_buffer_mut()
+                    .state_cache.as_mut().unwrap();
+                let stage = binding.exec_model.into();
+                let access = if binding.ty == DescriptorType::UniformBuffer {
+                    vk::AccessFlags2::SHADER_READ
+                } else {
+                    vk::AccessFlags2::SHADER_READ
+                    | vk::AccessFlags2::SHADER_WRITE
+                };
+                buffer_infos.extend(bufs
+                    .iter()
+                    .enumerate()
+                    .map_while(|(i, b)| {
+                        let size = b.buffer.size();
+                        if size <= b.offset {
+                            err = Some(err!(
+                                "buffer size `{size}` at index `{i}` is less than or equal to `offset` `{}`",
+                                b.offset,
+                            ));
+                            None?
+                        }
+                        let mut range = vk::WHOLE_SIZE;
+                        if let Some(r) = b.range {
+                            range = r.get();
+                            if b.offset + r.get() > size {
+                                err = Some(err!(
+                                    "buffer size `{size}` at index `{i}` is less than `offset + range` (`{} + {}`)",
+                                    b.offset, r,
+                                ));
+                                None?
+                            }
+                        }
+                        cache.insert_buffer(b.buffer.clone(), BufferState {
+                            queue_family_index,
+                            stage,
+                            access,
+                        });
+                        Some(vk::DescriptorBufferInfo {
+                            buffer: b.buffer.handle(),
+                            offset: b.offset,
+                            range,
+                        })
+                    }));
+                if let Some(err) = err {
+                    Err(err)?
+                }
+                let write = vk::WriteDescriptorSet::default()
+                    .dst_binding(binding.binding)
+                    .dst_array_element(0)
+                    .descriptor_type(binding.ty.into())
+                    .buffer_info(&buffer_infos);
+                let device = self.commands.command_buffer().device();
+                unsafe {
+                    device.functions()
+                        .cmd_push_descriptor_set(
+                            self.commands.command_buffer().handle(),
+                            self.commands.bind_point(),
+                            layout.handle(),
+                            binding.set,
+                            &[write],
+                        );
+                }
+            },
+            _ => todo!(),
+        }
+        let status = self.commands.descriptor_status_mut()
+            .iter_mut()
+            .find(|s| s.binding == binding.binding && s.set == set)
+            .unwrap();
+        status.is_bound = true;
+        Ok(())
+    }
+}

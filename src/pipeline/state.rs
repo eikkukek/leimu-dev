@@ -360,7 +360,7 @@ pub struct PipelineStateContext<'a> {
     pub(crate) line_rasterization_mode: LineRasterizationMode,
     pub(crate) stippled_lines: bool,
     pub(crate) vertex_input_variables: &'a [UserDefinedVariable],
-    pub(crate) deny_non_zero_instance: Option<FixedVec32<u32, &'a dyn Allocator>>,
+    pub(crate) deny_non_zero_first_instance: bool,
     pub(crate) alloc: &'a dyn Allocator,
 }
 
@@ -1401,33 +1401,7 @@ pub mod pipeline_state {
                     self.attributes.len(), device.gpu_info().limits.max_vertex_input_attributes(),
                 ))?
             }
-            ctx.deny_non_zero_instance = None;
-            if any_input_rate_divisor {
-                let properties = device
-                    .get_feature(vk_14::vertex_attribute_instance_rate_divisor::NAME)
-                    .ok_or_else(|| err!(
-                        "`divisor` is not `1` and `vk_14::vertex_attribute_instance_rate_divisor` feature is not enabled"
-                    ))?;
-                if zero_divisor
-                    && !device
-                        .is_feature_enabled(vk_14::vertex_attribute_instance_rate_zero_divisor::NAME)
-                {
-                    Err(err!(
-                        "`divisor` is zero and `vk_14::vertex_attribute_instance_divisor::zero_divisor` feature is not enabled"
-                    ))?
-                }
-                if !properties.supports_non_zero_first_instance
-                {
-                    let deny = ctx.deny_non_zero_instance.insert(FixedVec32::with_capacity_in(
-                        self.bindings.len(),
-                        ctx.alloc,
-                    ).unwrap());
-                    deny.extend(self.bindings
-                        .iter()
-                        .copied()
-                        .filter_map(|b| (b.binding != 1).then_some(b.binding)));
-                }
-            }
+            ctx.deny_non_zero_first_instance = any_input_rate_divisor;
             for location in ctx.vertex_input_variables
                 .iter()
                 .copied()

@@ -37,6 +37,7 @@ mod buffer;
 mod surface;
 mod swapchain;
 mod shader;
+mod binding;
 //mod queries;
 mod statics;
 
@@ -74,6 +75,7 @@ pub use surface::*;
 pub use swapchain::*;
 //pub use queries::*;
 pub use shader::*;
+pub use binding::*;
 
 pub use raw_window_handle;
 

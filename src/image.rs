@@ -566,7 +566,9 @@ impl Image
     /// Gets the unique [`ImageId`] assigned to this image.
     #[inline]
     pub fn id(&self) -> ImageId {
-        self.inner().id
+        unsafe {
+            self.inner().id
+        }
     }
 
     /// Gets the tag assigned to this image.
@@ -592,7 +594,7 @@ impl Image
     } 
 
     #[inline]
-    fn inner(&self) -> &Inner {
+    unsafe fn inner(&self) -> &Inner {
         unsafe {
             self.inner
                 .as_ref()
@@ -602,7 +604,9 @@ impl Image
     /// Gets the format of this image, as specified in [`ImageAttributes::format`].
     #[inline]
     pub fn format(&self) -> Format {
-        self.inner().format
+        unsafe {
+            self.inner().format
+        }
     }
 
     /// Returns all valid [`ImageAspects`] for this image.
@@ -614,46 +618,60 @@ impl Image
     /// Gets the mip levels of this image, as specified in [`ImageAttributes::mip_levels`].
     #[inline]
     pub fn mip_levels(&self) -> u32 {
-        self.inner().mip_levels
+        unsafe {
+            self.inner().mip_levels
+        }
     }
 
     /// Gets the array layers of this image, as specified in [`ImageAttributes::array_layers`].
     #[inline]
     pub fn array_layers(&self) -> u32 {
-        self.inner().array_layers
+        unsafe {
+            self.inner().array_layers
+        }
     }
 
     /// Gets the number of samples per texel of this image, as specified in [`ImageAttributes::samples`].
     #[inline]
     pub fn samples(&self) -> SampleCountBit {
-        self.inner().samples
+        unsafe {
+            self.inner().samples
+        }
     }
 
     /// Gets the usage of this image, as specified in [`ImageAttributes::usage`].
     #[inline]
     pub fn usage(&self) -> ImageUsages {
-        self.inner().usage
+        unsafe {
+            self.inner().usage
+        }
     }
 
     /// Gets the optional separate stencil usage of this image, as specified in
     /// [`ImageAttributes::stencil_usage`].
     #[inline]
     pub fn stencil_usage(&self) -> Option<ImageUsages> {
-        self.inner().stencil_usage
+        unsafe {
+            self.inner().stencil_usage
+        }
     }
 
     /// Gets the number of dimensions in this image, as specified in
     /// [`ImageAttributes::dimensions`]
     #[inline]
     pub fn dimensions(&self) -> ImageDim {
-        self.inner().dimensions
+        unsafe {
+            self.inner().dimensions
+        }
     }
 
     /// Gets what kind of image views can be created of this image, as specified in
     /// [`ImageAttributes::view_compatibility`].
     #[inline]
     pub fn view_compatibility(&self) -> ImageViewCompatibility {
-        self.inner().view_compatibility
+        unsafe {
+            self.inner().view_compatibility
+        }
     }
 
     /// Gets compatible formats that **can** be used by image views of this image, as specified
@@ -663,7 +681,7 @@ impl Image
     #[inline]
     pub fn view_formats(&self) -> &[Format] {
         unsafe {
-            let (ptr, len) = self.inner().view_formats;
+            let (ptr, len) =  self.inner().view_formats;
             slice::from_raw_parts(
                 ptr.as_ptr(),
                 len
@@ -674,17 +692,23 @@ impl Image
     /// Gets the extent of this image, as specified in [`ImageAttributes::extent`].
     #[inline]
     pub fn extent(&self) -> ImageExtent {
-        self.inner().extent
+        unsafe {
+            self.inner().extent
+        }
     }
 
     #[inline]
     pub(crate) fn handle(&self) -> vk::Image {
-        self.inner().handle
+        unsafe {
+            self.inner().handle
+        }
     }
 
     #[inline]
     pub(crate) fn memory(&self) -> &MemoryAllocation {
-        &self.inner().memory
+        unsafe {
+            &self.inner().memory
+        }
     }
 
     pub(crate) unsafe fn scoped<'a>(
@@ -692,6 +716,7 @@ impl Image
         poll_id: u64,
         command_buffer: vk::CommandBuffer,
     ) -> ImageScoped<'a> {
+        unsafe {
         let mut last_poll_id = self.inner().last_poll_id.lock();
         let mut signal_semaphore = None;
         if *last_poll_id != poll_id {
@@ -706,14 +731,13 @@ impl Image
             ));
         }
         let mut lock = self.inner().state.lock();
-        unsafe {
-            lock.scoped_state.zero_states();
-        }
+        lock.scoped_state.zero_states();
         ImageScoped {
             image: self,
             lock,
             command_buffer,
             signal_semaphore,
+        }
         }
     }
 
@@ -891,7 +915,9 @@ impl Borrow<ImageId> for Image {
 
     #[inline]
     fn borrow(&self) -> &ImageId {
-        &self.inner().id
+        unsafe {
+            &self.inner().id
+        }
     }
 }
 

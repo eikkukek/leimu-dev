@@ -1,3 +1,8 @@
+use core::{
+    array,
+    f32::consts::{FRAC_PI_3, PI, TAU},
+};
+
 use leimu::{
     mem::arena::Arena,
     raw_window_handle::HasDisplayHandle,
@@ -7,7 +12,26 @@ use leimu::{
 
 use cwinit::{run_app, Event, winit::{self, event::WindowEvent}};
 
-use winit::{window, event};
+use winit::window;
+
+fn hsva_to_srgb_pack32(hue: f32, sat: f32, val: f32) -> u32 {
+    let map = |n: f32| -> f32 {
+        let k = (n + hue / FRAC_PI_3) % 6.0;
+        let ch = val - val * sat * k.min(4.0 - k).clamp(0.0, 1.0);
+        if ch <= 0.04045 {
+            ch / 12.92
+        } else {
+            ((ch + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (map(5.0), map(3.0), map(1.0));
+    u32::from_le_bytes([
+        (r * 255.0) as u8,
+        (g * 255.0) as u8,
+        (b * 255.0) as u8,
+        255u8,
+    ])
+}
 
 fn main() -> Result<(), leimu::AnyError> {
     env_logger::init();
@@ -32,6 +56,7 @@ fn main() -> Result<(), leimu::AnyError> {
                     leimu::vk_12::scalar_block_layout::require(),
                     leimu::vk_12::shader_buffer_int64_atomics::require(),
                     leimu::vk_13::subgroup_size_control::require(),
+                    leimu::vk_14::push_descriptor::require(),
                 ]),
             })?;
         let gpu = suitable_gpus.gpus()
@@ -79,7 +104,10 @@ fn main() -> Result<(), leimu::AnyError> {
                         ::from_entry_point(leimu::EntryPoint::fragment("main")))?,
                     )
                 )?,
-                set_attributes: &[],
+                set_attributes: &[leimu::PipelineLayoutSetAttributes {
+                    set: 0,
+                    push_descriptor: true,
+                }],
                 binding_attributes: &[]
             },
             None
@@ -135,9 +163,31 @@ fn main() -> Result<(), leimu::AnyError> {
         let mut command_buffer = command_pool
             .allocate_command_buffer()?
             .with_tag("render pass command buffer");
+        let color_buffers: [Result<leimu::Buffer, leimu::Error>; 3] = array::from_fn(|_| {
+            device.create_buffer(
+                leimu::BufferAttributes {
+                    tag: None,
+                    size: 16,
+                    usage: leimu::BufferUsages::UNIFORM_BUFFER,
+                    memory_type: leimu::MemoryType::HostVisiblePreferDeviceLocal,
+                },
+                None
+            )
+        });
+        let mut color_buffers = color_buffers.into_iter();
+        let color_buffers = [
+            color_buffers.next().unwrap()?,
+            color_buffers.next().unwrap()?,
+            color_buffers.next().unwrap()?,
+        ];
         let tmp_arena = Arena
             ::with_fallback(1 << 16)
             .unwrap();
+        let mut current_frame = 0;
+        let mut hues = [0.0, PI / 3.0, 2.0 * PI / 3.0];
+        let sat: f32 = 94.0 / 100.0;
+        let val: f32 = 97.0 / 100.0;
+        let mut delta_counter = std::time::Instant::now();
         while event_loop.poll().await {
             match event_loop.event() {
                 Event::WindowEvent { event, .. } => match event {
@@ -171,11 +221,26 @@ fn main() -> Result<(), leimu::AnyError> {
                 },
                 _ => continue,
             }
-            if let Event::WindowEvent {
-                event: event::WindowEvent::CloseRequested, ..
-            } = event_loop.event() {
-                break;
-            }
+            let delta_time = delta_counter
+                .elapsed()
+                .as_secs_f32();
+            delta_counter = std::time::Instant::now();
+            color_buffers[current_frame]
+                .map(
+                    leimu::MapMode::WriteOnly,
+                    std::time::Duration::from_secs_f32(1.0),
+                    |mut buf| {
+                        let mut mapped = buf
+                            .write_only_slice(..12)?
+                            .try_cast_slice::<u32>()?;
+                        mapped.copy_from_slice(&[
+                            hsva_to_srgb_pack32(hues[0], sat, val),
+                            hsva_to_srgb_pack32(hues[1], sat, val),
+                            hsva_to_srgb_pack32(hues[2], sat, val),
+                        ]);
+                        Ok(())
+                    }
+                )?;
             window.request_redraw();
             let swapchain_image = match swapchain.acquire_next_image(
                 std::time::Duration::from_secs_f32(1.0),
@@ -215,12 +280,29 @@ fn main() -> Result<(), leimu::AnyError> {
                 Some(&tmp_arena),
             )?;
             pass.bind_vertex_pipeline(&pipeline)?;
-            pass.draw_bufferless(3)?;
+            pass.pipeline_commands()
+                .push_resource_binding(
+                    0,
+                    0,
+                    leimu::BindingResources::Buffer(&[leimu::BufferBinding {
+                        buffer: &color_buffers[current_frame],
+                        offset: 0,
+                        range: None,
+                    }]),
+                )?;
+            pass.draw(
+                3, 1,
+                0, 0,
+            )?;
             pass.finish();
             recorder.finish();
             device.poll([&mut command_buffer], Some(&tmp_arena))?;
             unsafe {
                 tmp_arena.clear();
+            }
+            current_frame = (current_frame + 1) % 3;
+            for hue in &mut hues {
+                *hue = (*hue + delta_time) % TAU;
             }
         }
         Ok(())
