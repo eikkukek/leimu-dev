@@ -143,7 +143,7 @@ impl Drop for Inner<'_> {
                 ) });
             }
             if let Some(tag) = &self.tag {
-                log::info!("destroyed `Swapchain` `{tag}`");
+                log::trace!("destroyed `Swapchain` `{tag}`");
             }
         }
     }
@@ -608,9 +608,9 @@ impl<'a> Swapchain<'a> {
         }
     }
 
-    /// (Re)configures the swapchain.
+    /// Updates the swapchain with [`PresentParameters`].
     #[inline]
-    pub fn configure(
+    pub fn update(
         &self,
         present_parameters: &mut PresentParameters<'_>,
     ) -> Result<(), Error> {

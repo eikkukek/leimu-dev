@@ -18,7 +18,7 @@ impl Drop for Inner {
                 .destroy_pipeline_cache(handle, cb);
         });
         if let Some(tag) = &self.tag {
-            log::info!("destroyed `PipelineCache` `{tag}`")
+            log::trace!("destroyed `PipelineCache` `{tag}`")
         }
     }
 }
@@ -58,7 +58,7 @@ impl PipelineCache {
             device.functions().create_pipeline_cache(&create_info, cb)
         }).describe_err("failed to create `VkPipelineCache`")?;
         if let Some(tag) = attributes.tag {
-            log::info!("created `PipelineCache` `{tag}`");
+            log::trace!("created `PipelineCache` `{tag}`");
         }
         Ok(Self { inner: Inner {
             device,

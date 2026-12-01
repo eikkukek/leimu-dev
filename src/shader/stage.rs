@@ -412,7 +412,7 @@ impl ShaderStage {
         tmp_alloc: &impl Allocator,
     ) -> Result<Self, ShaderReflectError> {
         if let Some(tag) = attributes.tag {
-            log::info!("reflecting `ShaderStage` `{tag}`")
+            log::trace!("reflecting `ShaderStage` `{tag}`")
         }
         let spec_entries_mapped: Box<[_], _> = attributes
             .specialization_entries
@@ -581,7 +581,7 @@ impl ShaderStage {
                 LocalSize { x: s.x, y: s.y, z: s.z, }
             });
         if let Some(tag) = attributes.tag {
-            log::info!("created `ShaderStage` `{tag}`")
+            log::trace!("created `ShaderStage` `{tag}`")
         }
         Ok(Self {
             inner: Inner {

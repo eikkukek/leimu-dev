@@ -18,6 +18,11 @@ use mem::{
     alloc_vec::FixedVec32,
 };
 
+crate::__id!(
+    /// A unique [`PipelineLayout`] identifier.
+    PipelineLayoutId
+);
+
 #[derive(Clone)]
 pub(crate) enum PipelineLayoutTypeInner
 {
@@ -338,20 +343,26 @@ impl PipelineLayoutAttributes<'_> {
         size_of::<Inner>()
             + resource_count * size_of::<ShaderResource>()
             + pc_count * size_of::<PushConstantRange>()
-            + set_count * size_of::<NonNull<vk::DescriptorSetLayout>>()
-            + self.tag.map(size_of_val).unwrap_or_default()
+            + set_count * (
+                size_of::<vk::DescriptorSetLayout>()
+                + size_of::<u32>()
+                + size_of::<bool>()
+            ) + self.tag.map(size_of_val).unwrap_or_default()
     }
 }
 
 struct Inner {
     device: Device,
+    id: PipelineLayoutId,
     ref_count: AtomicU64,
     ty: PipelineLayoutType,
     handle: vk::PipelineLayout,
-    push_descriptor_sets: NonNull<[bool]>,
     resources: NonNull<[ShaderResource]>,
     push_constants: NonNull<[PushConstantRange]>,
-    set_layouts: NonNull<[vk::DescriptorSetLayout]>,
+    set_count: u32,
+    set_layouts: NonNull<vk::DescriptorSetLayout>,
+    resources_per_set: NonNull<u32>,
+    push_descriptor_sets: NonNull<bool>,
     pack_layout: alloc::Layout,
 }
 
@@ -407,10 +418,10 @@ impl Drop for PipelineLayout {
                     )
                 );
                 self.inner().resources.drop_in_place();
-                for layout in self
-                    .inner()
-                    .set_layouts.iter()
-                    .copied()
+                for layout in NonNull::slice_from_raw_parts(self
+                        .inner()
+                        .set_layouts, self.inner().set_count as usize
+                    ).iter().copied()
                 {
                     self.inner().device.use_allocation_callbacks(|cb|
                         self.inner()
@@ -425,7 +436,7 @@ impl Drop for PipelineLayout {
                 let pack_layout = self.inner.as_ref().pack_layout;
                 self.inner.drop_in_place();
                 if let Some(tag) = self.tag() {
-                    log::info!("destroyed `PipelineLayout` `{tag}`")
+                    log::trace!("destroyed `PipelineLayout` `{tag}`")
                 }
                 self.allocator
                     .deallocate(self.inner.cast(), pack_layout);
@@ -443,7 +454,7 @@ impl PipelineLayout {
         tmp_alloc: &(impl Allocator + ?Sized),
     ) -> Result<Self, PipelineLayoutError> {
         if let Some(tag) = attributes.tag {
-            log::info!("validating `PipelineLayout` `{tag}`");
+            log::trace!("validating `PipelineLayout` `{tag}`");
         }
         let shaders: ArrayVec<&ShaderStage, 3> = attributes.ty
             .shaders()
@@ -465,6 +476,7 @@ impl PipelineLayout {
         let mut set_layouts = NonNull::<vk::DescriptorSetLayout>::dangling();
         let mut resources = NonNull::<ShaderResource>::dangling();
         let mut push_constants = NonNull::<PushConstantRange>::dangling();
+        let mut resources_per_set = NonNull::<u32>::dangling();
         let mut push_descriptor_sets = NonNull::<bool>::dangling();
         let mut tag_slice_ptr = None;
         let allocation =
@@ -477,6 +489,7 @@ impl PipelineLayout {
                     pack_block(&mut set_layouts, set_count as usize).unwrap(),
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
+                    pack_block(&mut resources_per_set, set_count as usize).unwrap(),
                     pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
                     pack_block(&mut tag_ptr, tag.len()).unwrap(),
                 ]
@@ -501,6 +514,7 @@ impl PipelineLayout {
                     pack_block(&mut set_layouts, set_count as usize).unwrap(),
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
+                    pack_block(&mut resources_per_set, set_count as usize).unwrap(),
                     pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
                 ]
             ).expect("allocation with `allocator` failed")
@@ -518,9 +532,10 @@ impl PipelineLayout {
                 FixedVec32::from_parts(push_constants, 0, push_constant_count as u32),
                 FixedVec32::from_parts(set_layouts, 0, set_count),
                 FixedVec32::from_parts(push_descriptor_sets, 0, set_count),
+                FixedVec32::from_parts(resources_per_set, 0, set_count),
                 true,
             )},
-            |(mut a, b, c, d, clear)| {
+            |(mut a, b, c, d, e, clear)| {
                 // only `ShaderResource` needs drop.
                 if clear {
                     a.clear();
@@ -529,6 +544,7 @@ impl PipelineLayout {
                 forget(b);
                 forget(c);
                 forget(d);
+                forget(e);
             }
         );
         static SHADER_STAGES: [ExecutionModel; ExecutionModel::VARIANT_COUNT] = [
@@ -779,14 +795,10 @@ impl PipelineLayout {
             }
         }
         vecs.2.resize(set_count, vk::DescriptorSetLayout::null());
-        let set_layouts = NonNull::slice_from_raw_parts(
-            set_layouts,
-            vecs.2.len() as usize,
-        );
         let set_guard = DropGuard::new(
             set_layouts,
             |ptr| unsafe {
-                for &layout in ptr.iter() {
+                for &layout in NonNull::slice_from_raw_parts(ptr, set_count as usize).iter() {
                     device.use_allocation_callbacks(|cb| {
                         device.functions()
                             .destroy_descriptor_set_layout(
@@ -818,11 +830,12 @@ impl PipelineLayout {
                 } else {
                     0
                 };
-            v.3.push(attrs.push_descriptor);
             let binding_count = v.0
                 .iter()
                 .filter(|r| r.set == i)
                 .count_u32();
+            v.3.push(attrs.push_descriptor);
+            v.4.push(binding_count);
             let mut bindings = FixedVec32
                 ::with_capacity_in(binding_count, &tmp_alloc)
                 .unwrap();
@@ -893,13 +906,14 @@ impl PipelineLayout {
                 ).describe_err("failed to create `VkPipelineLayout`")
                 .map_err(PipelineLayoutError::Internal)
         })?;
-        vecs.4 = false;
+        vecs.5 = false;
         let pack_layout = DropGuard::dismiss(alloc_guard).1;
         DropGuard::dismiss(set_guard);
         drop(shaders);
         unsafe {
             inner.write(Inner {
                 device,
+                id: PipelineLayoutId::next(),
                 ref_count: AtomicU64::new(1),
                 ty: attributes.ty,
                 handle,
@@ -911,16 +925,15 @@ impl PipelineLayout {
                     push_constants,
                     vecs.1.len() as usize,
                 ),
+                set_count: vecs.2.len(),
                 set_layouts,
-                push_descriptor_sets: NonNull::slice_from_raw_parts(
-                    push_descriptor_sets,
-                    vecs.3.len() as usize
-                ),
+                push_descriptor_sets,
+                resources_per_set,
                 pack_layout,
             });
         }
         if let Some(tag) = attributes.tag {
-            log::info!("created `PipelineLayout` `{tag}`");
+            log::trace!("created `PipelineLayout` `{tag}`");
         }
         Ok(Self {
             inner,
@@ -936,7 +949,16 @@ impl PipelineLayout {
         }
     }
 
-    /// Returns the tag assigned to this pipeline layout.
+    
+    /// Returns the unique [`PipelineLayoutId`] assigned to this layout.
+    #[inline]
+    pub fn id(&self) -> PipelineLayoutId {
+        unsafe {
+            self.inner().id
+        }
+    }
+
+    /// Returns the tag assigned to this layout.
     #[inline]
     pub fn tag(&self) -> Option<&str> {
         let tag = self.tag?;
@@ -972,7 +994,7 @@ impl PipelineLayout {
             self.inner().resources
                 .as_ref()
         }
-    }
+    } 
 
     /// Returns a slice over all [push constant ranges] in this pipeline layout.
     ///
@@ -990,8 +1012,21 @@ impl PipelineLayout {
     #[inline]
     pub fn push_descriptor_sets(&self) -> &[bool] {
         unsafe {
-            self.inner().push_descriptor_sets
-                .as_ref()
+            NonNull::slice_from_raw_parts(
+                self.inner().push_descriptor_sets,
+                self.inner().set_count as usize,
+            ).as_ref()
+        }
+    }
+
+    /// Returns an iterator over `u32` values specifying how many resources there are in each set.
+    #[inline]
+    pub fn resources_per_set(&self) -> &[u32] {
+        unsafe {
+            NonNull::slice_from_raw_parts(
+                self.inner().resources_per_set,
+                self.inner().set_count as usize,
+            ).as_ref()
         }
     }
 
@@ -999,6 +1034,16 @@ impl PipelineLayout {
     pub(crate) fn handle(&self) -> vk::PipelineLayout {
         unsafe {
             self.inner().handle
+        }
+    }
+
+    #[inline]
+    pub(crate) fn set_layouts(&self) -> &[vk::DescriptorSetLayout] {
+        unsafe {
+            NonNull::slice_from_raw_parts(
+                self.inner().set_layouts,
+                self.inner().set_count as usize,
+            ).as_ref()
         }
     }
 }

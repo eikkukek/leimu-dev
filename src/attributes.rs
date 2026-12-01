@@ -1,13 +1,15 @@
 //! Contains various attribute structures.
 
+use core::num::NonZeroU32;
+
 use crate::*;
 
 /// Parameters of a newly created [`Sampler`].
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct SamplerAttributes<L> {
+pub struct SamplerAttributes<T> {
     /// An optional debug tag of the sampler.
-    pub tag: Option<L>,
+    pub tag: Option<T>,
     /// A bitmask of sampler attributes.
     ///
     /// The default value is no flags set.
@@ -86,11 +88,11 @@ pub struct SamplerAttributes<L> {
     /// The default value is [`SamplerBorderColor::FloatTransparentBlack`].
     pub border_color: SamplerBorderColor,
 }
-impl<L> SamplerAttributes<L> {
+impl<T> SamplerAttributes<T> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<U>(self, f: impl FnOnce(Option<L>) -> Option<U>) -> SamplerAttributes<U> {
+    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> SamplerAttributes<U> {
         SamplerAttributes {
             tag: f(self.tag),
             flags: self.flags,
@@ -114,9 +116,9 @@ impl<L> SamplerAttributes<L> {
 /// # Valid usage
 /// The valid parameters of this structure is described in each field.
 #[derive(Clone, Copy)]
-pub struct BufferAttributes<L> {
+pub struct BufferAttributes<T> {
     /// An optional debug tag of the buffer.
-    pub tag: Option<L>,
+    pub tag: Option<T>,
     /// The size of the buffer.
     ///
     /// # Valid usage
@@ -131,11 +133,11 @@ pub struct BufferAttributes<L> {
     /// Specifies what type of memory this buffer is backed by.
     pub memory_type: MemoryType,
 }
-impl<L> BufferAttributes<L> {
+impl<T> BufferAttributes<T> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<U>(self, f: impl FnOnce(Option<L>) -> Option<U>) -> BufferAttributes<U> {
+    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> BufferAttributes<U> {
         BufferAttributes {
             tag: f(self.tag),
             size: self.size,
@@ -147,9 +149,9 @@ impl<L> BufferAttributes<L> {
 
 /// Parameters of a newly created [`Image`].
 #[derive(Clone, Copy)]
-pub struct ImageAttributes<L, V> {
+pub struct ImageAttributes<T, V> {
     /// The debug tag of the image.
-    pub tag: Option<L>,
+    pub tag: Option<T>,
     /// Specifies the format and type of the texel blocks contained in the image.
     ///
     /// The default value is [`Undefined`][1].
@@ -257,7 +259,7 @@ pub struct ImageAttributes<L, V> {
     /// The default value is [`MemoryType::DeviceLocal`].
     pub memory_type: MemoryType,
 }
-impl<L, M> Default for ImageAttributes<L, M>
+impl<T, M> Default for ImageAttributes<T, M>
     where M: Default
 {
 
@@ -279,11 +281,11 @@ impl<L, M> Default for ImageAttributes<L, M>
         }
     }
 }
-impl<L, M> ImageAttributes<L, M> {
+impl<T, M> ImageAttributes<T, M> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<U>(self, f: impl FnOnce(Option<L>) -> Option<U>) -> ImageAttributes<U, M> {
+    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> ImageAttributes<U, M> {
         ImageAttributes {
             tag: f(self.tag),
             format: self.format,
@@ -300,9 +302,9 @@ impl<L, M> ImageAttributes<L, M> {
         }
     }
 
-    /// Maps the tag type.
+    /// Maps the view formats type..
     #[inline]
-    pub fn map_view_formats<U>(self, f: impl FnOnce(M) -> U) -> ImageAttributes<L, U> {
+    pub fn map_view_formats<U>(self, f: impl FnOnce(M) -> U) -> ImageAttributes<T, U> {
         ImageAttributes {
             tag: self.tag,
             format: self.format,
@@ -321,9 +323,9 @@ impl<L, M> ImageAttributes<L, M> {
 }
 /// Parameters of a newly created [`ImageView`].
 #[derive(Clone, Copy)]
-pub struct ImageViewAttributes<L> {
+pub struct ImageViewAttributes<T> {
     /// The debug tag of the image view.
-    pub tag: Option<L>,
+    pub tag: Option<T>,
     /// Specifies the format of this image view.
     ///
     /// A `None` value specifies the same format as the [`Image`].
@@ -396,4 +398,38 @@ pub struct ImageViewAttributes<L> {
     pub range: ImageSubresourceRange,
     /// Specifies how the image view maps the components of the image:
     pub component_mapping: ComponentMapping,
+}
+/// Parameters of a newly created [`DescriptorPool`].
+#[derive(Clone, Copy)]
+pub struct DescriptorPoolAttributes<S> {
+    /// An optional debug tag of the pool.
+    pub tag: Option<S>,
+    /// The maximum number of descriptor sets that **may** be allocated from the pool.
+    ///
+    /// The default value is `1`.
+    pub max_sets: NonZeroU32,
+    /// Specifies how many descriptors to allocate for the pool.
+    pub pool_sizes: DescriptorPoolSizes,
+}
+impl<S> Default for DescriptorPoolAttributes<S> {
+    #[inline]
+    fn default() -> Self {
+        Self {
+            tag: default(),
+            max_sets: unsafe { NonZeroU32::new_unchecked(1) },
+            pool_sizes: default(),
+        }
+    }
+}
+impl<T> DescriptorPoolAttributes<T> {
+
+    /// Maps the tag type.
+    #[inline]
+    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> DescriptorPoolAttributes<U> {
+        DescriptorPoolAttributes {
+            tag: f(self.tag),
+            max_sets: self.max_sets,
+            pool_sizes: self.pool_sizes,
+        }
+    }
 }

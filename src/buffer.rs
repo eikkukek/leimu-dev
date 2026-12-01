@@ -126,7 +126,7 @@ struct Inner {
 pub struct Buffer {
     tag: (Option<NonNull<u8>>, usize),
     inner: NonNull<Inner>,
-    allocator: AnyAllocator,
+    alloc: AnyAllocator,
 }
 
 unsafe impl Send for Buffer {}
@@ -138,7 +138,7 @@ impl Buffer
     pub(crate) fn new(
         device: Device,
         attributes: BufferAttributes<'_>,
-        allocator: AnyAllocator,
+        alloc: AnyAllocator,
     ) -> Result<Self, Error>
     {
         if attributes.size < 1 ||
@@ -253,7 +253,7 @@ impl Buffer
             tag_len = tag.len();
             let tag_ptr = tag_ptr.insert(NonNull::dangling());
             let allocation = pack_alloc(
-                &allocator,
+                &alloc,
                 [
                     pack_block(&mut inner, 1).unwrap(),
                     pack_block(tag_ptr, tag.len()).unwrap(),
@@ -269,7 +269,7 @@ impl Buffer
             allocation
         } else {
             pack_alloc(
-                &allocator,
+                &alloc,
                 [
                     pack_block(&mut inner, 1).unwrap(),
                 ]
@@ -298,12 +298,12 @@ impl Buffer
             });
         }
         if let Some(tag) = attributes.tag {
-            log::info!("created `Buffer` `{tag}`")
+            log::trace!("created `Buffer` `{tag}`")
         }
         Ok(Self {
             inner,
             tag: (tag_ptr, tag_len),
-            allocator,
+            alloc,
         })
     }
 
@@ -550,7 +550,7 @@ impl Clone for Buffer
         Self {
             inner: self.inner,
             tag: self.tag,
-            allocator: self.allocator.clone(),
+            alloc: self.alloc.clone(),
         }
     }
 }
@@ -585,9 +585,9 @@ impl Drop for Buffer
                 let pack_layout = self.inner.as_ref().pack_layout;
                 self.inner.drop_in_place();
                 if let Some(tag) = self.tag() {
-                    log::info!("destroyed `Buffer` `{tag}`")
+                    log::trace!("destroyed `Buffer` `{tag}`")
                 }
-                self.allocator
+                self.alloc
                     .deallocate(self.inner.cast(), pack_layout);
             }
         }

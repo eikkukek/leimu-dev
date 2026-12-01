@@ -74,6 +74,18 @@ fn main() -> Result<(), leimu::AnyError> {
             }],
             [],
         )?;
+        let command_pool = device.create_descriptor_pool(
+            leimu::DescriptorPoolAttributes {
+                tag: Some("descriptor pool"),
+                max_sets: 128u32.try_into().unwrap(),
+                pool_sizes: leimu::DescriptorPoolSizes {
+                    sampler: 128.try_into().ok(),
+                    uniform_texel_buffer: 128.try_into().ok(),
+                    ..Default::default()
+                }
+            },
+            None
+        )?;
         let pipeline_layout = device.create_pipeline_layout(
             leimu::PipelineLayoutAttributes {
                 tag: Some("graphics layout"),
@@ -192,7 +204,7 @@ fn main() -> Result<(), leimu::AnyError> {
             match event_loop.event() {
                 Event::WindowEvent { event, .. } => match event {
                     WindowEvent::Resized(new_size) => {
-                        swapchain.configure(&mut leimu::PresentParameters {
+                        swapchain.update(&mut leimu::PresentParameters {
                             window_width: new_size.width,
                             window_height: new_size.height,
                             desired_image_count: 3,

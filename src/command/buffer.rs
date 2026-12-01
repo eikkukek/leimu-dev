@@ -411,7 +411,7 @@ impl Drop for CommandBuffer {
             }
         });
         if let Some(tag) = &self.tag {
-            log::info!("destroyed `CommandBuffer` `{tag}`");
+            log::trace!("destroyed `CommandBuffer` `{tag}`");
         }
     }
 }

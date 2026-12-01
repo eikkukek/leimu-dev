@@ -128,7 +128,7 @@ impl ImageView
         allocator: AnyAllocator,
     ) -> Result<Self, Error> {
         if let Some(tag) = attributes.tag {
-            log::info!("validating parameters for `ImageView` `{tag}`");
+            log::trace!("validating parameters for `ImageView` `{tag}`");
         }
         let require_one_of = 
             ImageUsages::SAMPLED |
@@ -440,7 +440,7 @@ impl ImageView
             });
         }
         if let Some(tag) = attributes.tag {
-            log::info!("created `ImageView` `{tag}`");
+            log::trace!("created `ImageView` `{tag}`");
         }
         Ok(Self { inner, tag: (tag_ptr, tag_len), allocator })
     }
@@ -552,7 +552,7 @@ impl Drop for ImageView
                 let pack_layout = self.inner.as_ref().pack_layout;
                 self.inner.drop_in_place();
                 if let Some(tag) = self.tag() {
-                    log::info!("destroyed `ImageView` `{tag}`")
+                    log::trace!("destroyed `ImageView` `{tag}`")
                 }
                 self.allocator
                     .deallocate(self.inner.cast(), pack_layout);

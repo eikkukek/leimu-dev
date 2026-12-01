@@ -100,7 +100,7 @@ impl Drop for Inner {
             );
         });
         if let Some(tag) = &self.attributes.tag {
-            log::info!("destroyed `Sampler` `{tag}`");
+            log::trace!("destroyed `Sampler` `{tag}`");
         }
     }
 }
@@ -115,19 +115,6 @@ pub struct Sampler {
 }
 
 impl Sampler {
-
-    /// Retrieves the assigned tag of this sampler.
-    #[inline]
-    pub fn tag(&self) -> Option<&str> {
-        self.attributes().tag
-            .as_deref()
-    }
-
-    /// Retrieves the attributes used to create this sampler.
-    #[inline]
-    pub fn attributes(&self) -> &attributes::SamplerAttributes<CompactStr> {
-        &self.inner.attributes
-    }
 
     /// Creates the sampler.
     pub(crate) fn new(
@@ -240,7 +227,7 @@ impl Sampler {
             .create_sampler(&create_info, cb)
         }).describe_err("Failed to create `VkSampler`")?;
         if let Some(tag) = attributes.tag {
-            log::info!("created `Sampler` `{tag}`");
+            log::trace!("created `Sampler` `{tag}`");
         }
         Ok(Self {
             inner: Inner {
@@ -249,5 +236,23 @@ impl Sampler {
                 attributes: attributes.map_tag(|tag| tag.map(Into::into)),
             }.arced(),
         })
+    }
+
+    /// Retrieves the assigned tag of this sampler.
+    #[inline]
+    pub fn tag(&self) -> Option<&str> {
+        self.attributes().tag
+            .as_deref()
+    }
+
+    /// Retrieves the attributes used to create this sampler.
+    #[inline]
+    pub fn attributes(&self) -> &attributes::SamplerAttributes<CompactStr> {
+        &self.inner.attributes
+    }
+
+    #[inline]
+    pub(crate) fn handle(&self) -> vk::Sampler {
+        self.inner.handle
     }
 }

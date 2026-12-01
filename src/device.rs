@@ -317,20 +317,20 @@ impl PollState {
     }
 
     #[inline]
-    unsafe fn clear_cache(&mut self, allocator: &impl Allocator) {
+    unsafe fn clear_cache(&mut self, alloc: &impl Allocator) {
         for c in &self.submit_cache {
             unsafe {
                 let _wait = FixedVec32::from_parts_in(
                     c.wait_semaphores.0,
                     0,
                     c.wait_semaphores.2,
-                    allocator
+                    alloc
                 );
                 let _signal = FixedVec32::from_parts_in(
                     c.signal_semaphores.0,
                     0,
                     c.signal_semaphores.2,
-                    allocator
+                    alloc
                 );
             }
         }
@@ -711,11 +711,11 @@ impl Device {
         Sampler::new(self.clone(), attributes)
     }
 
-    /// Creates a [`Buffer`] with `attributes` and `allocator`.
+    /// Creates a [`Buffer`] with `attributes` and `alloc`.
     ///
     /// # Parameters
     /// - `attributes`: the parameters used to create the buffer.
-    /// - `allocator`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
     ///   [`Allocator`]. It is used for allocating needed data for of the [`Buffer`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`ImageViewAttributes::calculate_allocation_size`].
@@ -729,10 +729,10 @@ impl Device {
     pub fn create_buffer(
         &self,
         attributes: BufferAttributes<'_>,
-        allocator: Option<AnyAllocator>,
+        alloc: Option<AnyAllocator>,
     ) -> Result<Buffer, Error>
     {
-        Buffer::new(self.clone(), attributes, allocator.unwrap_or_default())
+        Buffer::new(self.clone(), attributes, alloc.unwrap_or_default())
     }
 
     /// Gets image creation limits for a set of parameters for a to-be created [`Image`] which are:
@@ -944,7 +944,7 @@ impl Device {
         })
     }
 
-    /// Creates an [`Image`] with `attributes` and `allocator`.
+    /// Creates an [`Image`] with `attributes` and `alloc`.
     ///
     /// Limits for image creation **can** be queried before creating the image with
     /// [`Self::query_image_creation_limits`]. The limits include things like maximum component-wise
@@ -952,7 +952,7 @@ impl Device {
     ///
     /// # Parameters
     /// - `attributes`: the parameters used to create the image.
-    /// - `allocator`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
     ///   [`Allocator`]. It is used for allocating needed data for of the [`Image`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`ImageViewAttributes::calculate_allocation_size`].
@@ -970,10 +970,10 @@ impl Device {
     pub fn create_image(
         &self,
         attributes: ImageAttributes<'_>,
-        allocator: Option<AnyAllocator>,
+        alloc: Option<AnyAllocator>,
     ) -> Result<Image, Error>
     {
-        Image::new(self.clone(), &attributes, allocator.unwrap_or_default())
+        Image::new(self.clone(), &attributes, alloc.unwrap_or_default())
     } 
 
     /// Creates a [`CommandPool`].
@@ -1027,7 +1027,7 @@ impl Device {
     ///
     /// # Parameters
     /// - `attributes`: the parameters used to create the module.
-    /// - `allocator`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
     ///   [`Allocator`]. It is used for allocating needed data for of the [`ShaderModule`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`ShaderModuleAttributes::calculate_allocation_size`].
@@ -1038,9 +1038,9 @@ impl Device {
     pub fn create_shader_module(
         &self,
         attributes: ShaderModuleAttributes<'_>,
-        allocator: Option<AnyAllocator>,
+        alloc: Option<AnyAllocator>,
     ) -> Result<ShaderModule, ShaderValidationError> {
-        ShaderModule::new(self.clone(), attributes, allocator.unwrap_or_default())
+        ShaderModule::new(self.clone(), attributes, alloc.unwrap_or_default())
     }
 
     /// Creates a [`ShaderStage`].
@@ -1063,7 +1063,7 @@ impl Device {
     ///
     /// # Parameters
     /// - `attributes`: the parameters used to create this layout.
-    /// - `allocator`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
     ///   [`Allocator`]. It is used for allocating needed data for of the [`PipelineLayout`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`PipelineLayoutAttributes::calculate_allocation_size`].
@@ -1074,9 +1074,9 @@ impl Device {
     pub fn create_pipeline_layout(
         &self,
         attributes: PipelineLayoutAttributes<'_>,
-        allocator: Option<AnyAllocator>,
+        alloc: Option<AnyAllocator>,
     ) -> Result<PipelineLayout, PipelineLayoutError> {
-        PipelineLayout::new(self.clone(), attributes, allocator.unwrap_or_default(), &std::alloc::Global)
+        PipelineLayout::new(self.clone(), attributes, alloc.unwrap_or_default(), &std::alloc::Global)
     }
 
     /// Creates a [`PipelineCache`] with `attributes`.
@@ -1126,16 +1126,40 @@ impl Device {
         )
     }
 
+    /// Creates a [`DescriptorPool`]
+    ///
+    /// # Parameters
+    /// - `attributes`: the parameters used to create the pool.
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    ///   [`Allocator`]. It is used for allocating needed data for of the [`CommandPool`] structure.
+    pub fn create_descriptor_pool(
+        &self,
+        attributes: DescriptorPoolAttributes<'_>,
+        alloc: Option<AnyAllocator>,
+    ) -> Result<DescriptorPool, Error> {
+        std::thread::LocalKey::with(
+            &TMP_ARENA,
+            |arena| {
+                let tmp_alloc = arena.guard();
+                DescriptorPool::new(
+                    self.clone(),
+                    attributes,
+                    alloc.unwrap_or_default(),
+                    &tmp_alloc,
+                )
+            })
+    }
+
     /// Advances the runtime once.
     pub fn poll<'a, C>(
         &self,
         command_buffers: C,
-        allocator: Option<&dyn Allocator>,
+        alloc: Option<&dyn Allocator>,
     ) -> Result<Poll, Error>
         where
             C: IntoIterator<Item = &'a mut CommandBuffer>,
     {
-        let allocator = allocator.unwrap_or(&std::alloc::Global);
+        let alloc = alloc.unwrap_or(&std::alloc::Global);
         let mut state = self.inner.poll_state.lock();
         let mut poll_id = state.id + 1;
         for (i, b) in command_buffers.into_iter().enumerate() {
@@ -1148,19 +1172,19 @@ impl Device {
                 signal_semaphores,
             } = b.poll(
                 poll_id,
-                &allocator
+                &alloc
             ).describe_err(|| format!("failed to poll `CommandBuffer` at index `{i}`"))?;
             let (cb, c_wait_semaphores, c_signal_semaphores) = state.get_submit_cache(queue);
             *cb = command_buffer;
             *c_wait_semaphores = wait_semaphores
                 .into_iter()
                 .map(|(h, v)| SemaphoreSubmitInfo { semaphore: h, value: v, stage_mask: wait_scope, })
-                .collect_in::<FixedVec32<_, _>>(allocator).describe_err("allocation with `alloc` failed")?
+                .collect_in::<FixedVec32<_, _>>(alloc).describe_err("allocation with `alloc` failed")?
                 .into_parts();
             *c_signal_semaphores = signal_semaphores
                 .into_iter()
                 .map(|(h, v)| SemaphoreSubmitInfo { semaphore: h, value: v, stage_mask: signal_scope, })
-                .collect_in::<FixedVec32<_, _>>(allocator).describe_err("allocation with `alloc` failed")?
+                .collect_in::<FixedVec32<_, _>>(alloc).describe_err("allocation with `alloc` failed")?
                 .into_parts();
             poll_id += 1;
         }
@@ -1182,7 +1206,7 @@ impl Device {
                     value,
                     stage_mask,
                     ..Default::default()
-                }).collect_in(&allocator).describe_err("allocation with `alloc` failed")?;
+                }).collect_in(&alloc).describe_err("allocation with `alloc` failed")?;
             let signal_semaphore_infos: FixedVec32<_, _> = unsafe { slice::from_raw_parts(
                     signal_semaphores.0.as_ptr(),
                     signal_semaphores.1 as usize,
@@ -1193,7 +1217,7 @@ impl Device {
                     value,
                     stage_mask,
                     ..Default::default()
-                }).collect_in(&allocator).describe_err("allocation with `alloc` failed")?;
+                }).collect_in(&alloc).describe_err("allocation with `alloc` failed")?;
             let submits = vk::SubmitInfo2::default()
                 .wait_semaphore_infos(&wait_semaphore_infos)
                 .command_buffer_infos(&command_buffer_infos)
@@ -1208,7 +1232,7 @@ impl Device {
             }
         }
         unsafe {
-            state.clear_cache(&allocator);
+            state.clear_cache(&alloc);
         }
         Ok(Poll { })
     }

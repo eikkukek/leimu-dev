@@ -201,10 +201,6 @@ pub struct ImageCreationLimits {
 /// Specifies parameters for [`Image`] creation.
 ///
 /// This **can** be used to create an [`Image`] with [`Device::create_image`].
-///
-/// # Valid usage
-/// The valid parameters of this structure is described in each field and in
-/// [`Device::query_image_creation_limits`].
 pub type ImageAttributes<'a> = attributes::ImageAttributes<&'a str, &'a [Format]>;
 
 impl ImageAttributes<'_> {
@@ -283,7 +279,7 @@ impl Image
         allocator: AnyAllocator,
     ) -> Result<Self, Error> {
         if let Some(tag) = attributes.tag {
-            log::info!("validating parameters for `Image` `{tag}`");
+            log::trace!("validating parameters for `Image` `{tag}`");
         }
         let limits = device.query_image_creation_limits(
             attributes.format,
@@ -554,7 +550,7 @@ impl Image
             });
         }
         if let Some(tag) = attributes.tag {
-            log::info!("created `Image` `{tag}`")
+            log::trace!("created `Image` `{tag}`")
         }
         Ok(Self {
             tag: (tag_ptr, tag_len),
@@ -813,7 +809,7 @@ impl Drop for Image
                 let pack_layout = self.inner.as_ref().pack_layout;
                 self.inner.drop_in_place();
                 if let Some(tag) = self.tag() {
-                    log::info!("destroyed `Image` `{tag}`")
+                    log::trace!("destroyed `Image` `{tag}`")
                 }
                 self.allocator
                     .deallocate(self.inner.cast(), pack_layout);

@@ -78,7 +78,7 @@ impl Drop for Inner {
                 ),
             );
             if let Some(tag) = &self.tag {
-                log::info!("destroyed `CommandPool` `{tag}`");
+                log::trace!("destroyed `CommandPool` `{tag}`");
             }
         }
     }
@@ -103,7 +103,7 @@ impl CommandPool {
         queue: DeviceQueue,
     ) -> Result<Self, Error> {
         if let Some(tag) = tag {
-            log::info!("validating `CommandPool` `{tag}`");
+            log::trace!("validating `CommandPool` `{tag}`");
         }
         if device.id() != queue.device_id() {
             panic!("queue `{}` originates from a different device", queue.tag());

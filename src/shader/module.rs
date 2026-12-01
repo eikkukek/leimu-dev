@@ -74,7 +74,7 @@ impl ShaderModule {
         allocator: AnyAllocator,
     ) -> Result<Self, ShaderValidationError> {
         if let Some(tag) = attributes.tag {
-            log::info!("validating parameters for `ShaderModule` `{tag}`");
+            log::trace!("validating parameters for `ShaderModule` `{tag}`");
         }
         let version =
             device
@@ -351,7 +351,7 @@ impl ShaderModule {
                 .copy_from_slice(attributes.spirv);
         }
         if let Some(tag) = attributes.tag {
-            log::info!("created `ShaderModule` `{tag}`")
+            log::trace!("created `ShaderModule` `{tag}`")
         }
         Ok(Self {
             inner,
@@ -456,7 +456,7 @@ impl Drop for ShaderModule {
                 });
                 self.inner.drop_in_place();
                 if let Some(tag) = self.tag() {
-                    log::info!("destroyed `ShaderModule` `{tag}`")
+                    log::trace!("destroyed `ShaderModule` `{tag}`")
                 }
                 self.allocator
                     .deallocate(self.inner.cast(), pack_layout);

@@ -331,7 +331,7 @@ impl Alloc {
                 .map(|b| self.inner.layout.size() - b.largest_free.1)
                 .sum(),
         };
-        log::info!("allocator stats: {stats:?}")
+        log::trace!("allocator stats: {stats:?}")
     }
 }
 

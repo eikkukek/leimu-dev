@@ -28,7 +28,7 @@ impl Drop for Inner {
                 .unwrap()
                 .destroy_surface(self.handle, cb));
             if let Some(tag) = &self.tag {
-                log::info!("destroyed `Surface` `{tag}`");
+                log::trace!("destroyed `Surface` `{tag}`");
             }
         }
     }
@@ -52,7 +52,7 @@ impl<'a> Surface<'a> {
         window: &'a dyn WindowHandle,
     ) -> Result<Self, Error> {
         if let Some(tag) = tag {
-            log::info!("validating `Surface` `{tag}`");
+            log::trace!("validating `Surface` `{tag}`");
         }
         let display_handle = window
             .display_handle()
@@ -73,7 +73,7 @@ impl<'a> Surface<'a> {
             cb,
         ).describe_err("failed to create `VkSurfaceKHR") })?;
         if let Some(tag) = tag {
-            log::info!("created `Surface` `{tag}`");
+            log::trace!("created `Surface` `{tag}`");
         }
         Ok(Self {
             inner: Inner {
