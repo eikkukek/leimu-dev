@@ -13,7 +13,7 @@ use core::{
 use tuhka::vk;
 
 use crate::{
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, self}},
     mem::{
         alloc_vec::Vec32,
         vec32,
@@ -355,7 +355,7 @@ struct Inner {
     instance: Instance,
     functions: tuhka::Device,
     gpu_info: GpuInfo,
-    features: HashMap<ConstName, FeatureData>,
+    features: HashMap<ConstName, (FeatureData, Option<AtomicBool>)>,
     enabled_extensions: HashSet<&'static CStr>,
     queues: HashSet<DeviceQueue>,
     supported_enums: HashMap<TypeId, HashSet<EnumSupportObj>>,
@@ -375,6 +375,15 @@ impl Drop for Inner {
                 );
             }
         });
+        for (name, (_, used)) in &mut self.features {
+            if let Some(used) = used
+                && !*used.get_mut()
+            {
+                log::warn!(
+                    "device feature `{name}` was not needed",
+                );
+            }
+        }
         log::info!("destroyed `Device`");
     }
 }
@@ -416,7 +425,10 @@ impl Device {
                 continue;
             };
             match features.entry(name) {
-                Entry::Vacant(vac) => { vac.insert(data); },
+                Entry::Vacant(vac) => { vac.insert((
+                    data,
+                    (!feature.builtin).then(|| AtomicBool::new(false)),
+                )); },
                 Entry::Occupied(_) => {
                     log::warn!("feature `{name}` repeated")
                 },
@@ -679,13 +691,18 @@ impl Device {
     pub fn get_feature<T: Send + Sync>(&self, name: FeatureName<T>) -> Option<&T> {
         self.inner.features
             .get(&name.name)
-            .map(|f| f.get().unwrap())
+            .map(|(f, used)| {
+                if let Some(used) = used {
+                    used.store(true, atomic::Ordering::Relaxed);
+                }
+                f.get().unwrap()
+            })
     }
 
     /// Retruns whether a feature is enabled.
     #[inline]
     pub fn is_feature_enabled<T: Send + Sync>(&self, name: FeatureName<T>) -> bool {
-        self.get_feature(name)
+         self.get_feature(name)
             .is_some()
     }
 
@@ -1108,7 +1125,7 @@ impl Device {
     pub fn create_vertex_pipeline(
         &self,
         attributes: VertexPipelineAttributes<'_>,
-        pipeline_layout: PipelineLayout,
+        pipeline_layout: &PipelineLayout,
         pipeline_cache: Option<PipelineCache>,
     ) -> Result<VertexPipeline, VertexPipelineError> {
         std::thread::LocalKey::with(
@@ -1118,7 +1135,7 @@ impl Device {
                 VertexPipeline::new(
                     self.clone(),
                     attributes,
-                    pipeline_layout,
+                    pipeline_layout.clone(),
                     pipeline_cache, 
                     &tmp_alloc,
                 )

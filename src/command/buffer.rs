@@ -124,6 +124,7 @@ pub struct CommandBuffer {
     pub(super) state_cache: Option<ResourceStateCache>,
     pub(super) is_executable: bool,
     pub(super) bound_vertex_pipelines: Vec<VertexPipeline>,
+    pub(super) descriptor_sets: Vec<DescriptorSet>,
     is_polled: bool,
 }
 
@@ -162,6 +163,7 @@ impl CommandBuffer {
             is_polled: false,
             state_cache: Some(default()),
             bound_vertex_pipelines: vec![],
+            descriptor_sets: vec![],
         }
     }
 
@@ -257,6 +259,7 @@ impl CommandBuffer {
                 .as_mut().unwrap()
                 .reset();
             self.bound_vertex_pipelines.clear();
+            self.descriptor_sets.clear();
             Ok(true)
         }
     }

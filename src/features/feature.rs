@@ -87,6 +87,16 @@ impl<T: Send + Sync + 'static> Copy for FeatureName<T> {}
 pub struct DeviceFeature {
     pub(super) inner: Feature,
     pub(crate) name: ConstName,
+    pub(crate) builtin: bool,
+}
+
+impl DeviceFeature {
+
+    #[inline]
+    pub(super) fn builtin(mut self) -> Self {
+        self.builtin = true;
+        self
+    }
 }
 
 /// A trait object for any data associated with a [`feature`][features].
@@ -189,5 +199,6 @@ pub(super) fn feature<S, E, F: 'static + Send + Sync>(
             inner::Enable::new(move |ctx| fn_enable(ctx).map(FeatureData::new))
         ),
         name: name.name,
+        builtin: false,
     }
 }

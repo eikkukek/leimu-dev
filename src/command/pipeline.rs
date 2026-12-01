@@ -1,12 +1,50 @@
+use core::slice;
+
 use tuhka::vk;
 
 use crate::*;
 use mem::alloc_vec::FixedVec32;
 
 pub(crate) struct DescriptorBindingStatus {
-    pub set: u32,
     pub binding: u32,
     pub is_bound: bool,
+}
+
+pub(crate) struct DescriptorSetStatus<'a> {
+    pub bindings: FixedVec32<DescriptorBindingStatus, &'a dyn Allocator>,
+}
+
+impl<'a> DescriptorSetStatus<'a> {
+    #[inline]
+    pub fn iter(&self) -> slice::Iter<'_, DescriptorBindingStatus> {
+        self.bindings.iter()
+    }
+    #[inline]
+    pub fn iter_mut(&mut self) -> slice::IterMut<'_, DescriptorBindingStatus> {
+        self.bindings.iter_mut()
+    } 
+}
+
+impl<'a, 'b> IntoIterator for &'a DescriptorSetStatus<'b> {
+
+    type Item = &'a DescriptorBindingStatus;
+    type IntoIter = slice::Iter<'a, DescriptorBindingStatus>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.bindings.iter()
+    }
+}
+
+impl<'a, 'b> IntoIterator for &'a mut DescriptorSetStatus<'b> {
+
+    type Item = &'a mut DescriptorBindingStatus;
+    type IntoIter = slice::IterMut<'a, DescriptorBindingStatus>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.bindings.iter_mut()
+    }
 }
 
 pub(crate) trait PipelineCommands<'a> {
@@ -16,7 +54,11 @@ pub(crate) trait PipelineCommands<'a> {
     fn bind_point(&self) -> vk::PipelineBindPoint;
     fn command_buffer(&self) -> &CommandBuffer;
     fn command_buffer_mut(&mut self) -> &mut CommandBuffer;
-    fn descriptor_status_mut(&mut self) -> &mut [DescriptorBindingStatus];
+    fn descriptor_status_mut(&mut self) -> &mut [DescriptorSetStatus<'a>];
+    #[inline]
+    fn push_descriptor_set(&mut self, set: DescriptorSet) {
+        self.command_buffer_mut().descriptor_sets.push(set);
+    }
 }
 
 /// A generic structs, which holds
@@ -88,7 +130,7 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
                 let mut err = None;
                 let mut buffer_infos = FixedVec32::with_capacity_in(
                     bufs.len() as u32,
-                    alloc
+                    alloc,
                 ).unwrap();
                 let queue_family_index = self.commands
                     .command_buffer().pool()
@@ -160,9 +202,71 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
         }
         let status = self.commands.descriptor_status_mut()
             .iter_mut()
-            .find(|s| s.binding == binding.binding && s.set == set)
+            .enumerate_u32()
+            .find_map(|(set_index, s)| (set_index == set)
+                .then(||
+                    s.iter_mut().find(|b| b.binding == binding.binding)
+                        .unwrap()
+                )
+            )
             .unwrap();
         status.is_bound = true;
+        Ok(())
+    }
+
+    /// Binds descriptor sets to the command buffer.
+    pub fn bind_descriptor_sets(
+        &mut self,
+        first_set: u32,
+        sets: &'a [&'a DescriptorSet],
+    ) -> Result<(), Error> {
+        let layout = self.commands
+            .pipeline_layout()
+            .ok_or_else(|| err!("no pipeline bound"))?
+            .clone();
+        let alloc = self.commands.allocator();
+        let mut handles = FixedVec32
+            ::with_capacity_in(sets.len() as u32,
+            alloc
+        ).unwrap();
+        for (i, &set) in sets
+            .iter()
+            .enumerate_u32()
+        {
+            let set_index = first_set + i;
+            if layout.id() != set.pipeline_layout().id() {
+                Err(err!(
+                    "desriptor set at index `{i}` was not allocated with the `PipelineLayout` {}",
+                    "of the currently bound pipeline",
+                ))?
+            }
+            if set.set_index() != set_index {
+                Err(err!(
+                    "descriptor set at index `{i}` has a different `set_index` `{}` from the calculated index `{set_index}`",
+                    set.set_index(),
+                ))?
+            }
+            handles.push(set.handle());
+            self.commands.push_descriptor_set(set.clone());
+            for binding in self.commands
+                .descriptor_status_mut()[set_index as usize]
+                .iter_mut()
+            {
+                binding.is_bound = true;
+            }
+        }
+        let command_buffer = self.commands.command_buffer();
+        unsafe {
+            command_buffer
+                .device()
+                .functions()
+                .cmd_bind_descriptor_sets(
+                    command_buffer.handle(), 
+                    self.commands.bind_point(),
+                    layout.handle(),
+                    first_set, &handles, &[]
+                );
+        }
         Ok(())
     }
 }

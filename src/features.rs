@@ -62,7 +62,7 @@ pub mod vk_12 {
                 Some(())
             },
             NAME,
-        )
+        ).builtin()
     }
 
     #[inline]
@@ -85,7 +85,7 @@ pub mod vk_12 {
                 Some(())
             },
             NAME,
-        )
+        ).builtin()
     }
 }
 
@@ -130,7 +130,7 @@ pub mod vk_13 {
                 Some(())
             },
             NAME,
-        )
+        ).builtin()
     } 
 
     pub(crate) fn dynamic_rendering() -> DeviceFeature {
@@ -165,7 +165,7 @@ pub mod vk_13 {
                 Some(())
             },
             NAME,
-        )
+        ).builtin()
     }
 
     pub(crate) mod maintenance4 {
@@ -212,7 +212,7 @@ pub mod vk_13 {
                     Some(())
                 },
                 NAME,
-            )
+            ).builtin()
         }
     }
 
@@ -230,7 +230,7 @@ pub mod vk_13 {
                 Some(())
             },
             NAME,
-        )
+        ).builtin()
     }
 
     pub(crate) fn extended_dynamic_state() -> DeviceFeature {
@@ -283,7 +283,7 @@ pub mod vk_13 {
                 Some(())
             },
             NAME,
-        )
+        ).builtin()
     }
 
     pub(crate) fn pipeline_creation_cache_control() -> DeviceFeature {
@@ -313,7 +313,7 @@ pub mod vk_13 {
                 Some(())
             },
             NAME
-        )
+        ).builtin()
     }
 }
 
@@ -336,7 +336,7 @@ pub mod vk_14 {
                 None
             },
             FeatureName::<()>::new("__line_rasterization")
-        )
+        ).builtin()
     }
 }
 

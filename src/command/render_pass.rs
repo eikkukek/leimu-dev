@@ -996,7 +996,7 @@ enum BoundPipeline<'a> {
     Vertex {
         pipeline: &'a VertexPipeline,
         ctx: PipelineStateContext<'a>,
-        descriptor_status: FixedVec32<DescriptorBindingStatus, &'a dyn Allocator>,
+        descriptor_status: FixedVec32<DescriptorSetStatus<'a>, &'a dyn Allocator>,
     },
 }
 
@@ -1019,24 +1019,40 @@ impl<'a> BoundPipeline<'a> {
             alloc,
         };
         let layout = pipeline.layout();
+        let mut descriptor_status = FixedVec32::with_capacity_in(
+            layout.set_layouts().len() as u32,
+            alloc
+        ).expect("allocation with `alloc` failed");
+        for (set, count) in layout
+            .bindings_per_set()
+            .iter().copied().enumerate_u32()
+        {
+            let mut bindings = FixedVec32::with_capacity_in(
+                count,
+                alloc
+            ).expect("allocation with `alloc` failed");
+            bindings.extend(layout.resources()
+                .iter()
+                .filter_map(|r| (r.set == set).then_some(DescriptorBindingStatus {
+                    binding: r.binding,
+                    is_bound: false
+                }))
+            );
+            descriptor_status.push(DescriptorSetStatus {
+                bindings,
+            });
+        }
         Self::Vertex {
             pipeline,
             ctx,
-            descriptor_status: layout
-                .resources()
-                .iter()
-                .map(|r| DescriptorBindingStatus {
-                    set: r.set,
-                    binding: r.binding,
-                    is_bound: false,
-                }).collect_in(alloc).unwrap(),
+            descriptor_status,
         }
     }
 
     #[inline]
     fn ctx_and_desc_status(&self) -> Option<(
         &PipelineStateContext<'a>,
-        &[DescriptorBindingStatus],
+        &[DescriptorSetStatus],
     )> {
         let Self::Vertex { ctx, descriptor_status, .. } = self else {
             None?
@@ -1459,10 +1475,16 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
                 "non-zero first instance is not allowed, but `first_instance` is `{first_instance}`",
             ))?
         }
-        if let Some(status) = status.iter().find(|status| !status.is_bound) {
+        if let Some((set_index, binding)) = status.iter()
+            .enumerate_u32()
+            .find_map(|(set_index, status)| status
+                .iter()
+                .find_map(|s| (!s.is_bound).then_some((set_index, s.binding))
+            ))
+        {
             Err(err!(
                 "no resource bound in binding `{}` in set `{}`",
-                status.binding, status.set,
+                binding, set_index,
             ))?
         }
         let command_buffer = self.recorder
@@ -1512,7 +1534,7 @@ impl<'a, 'b, 'buffer> PipelineCommands<'b> for ActiveRenderPass<'a, 'b, 'buffer>
         self.recorder.command_buffer
     }
 
-    fn descriptor_status_mut(&mut self) -> &mut [DescriptorBindingStatus] {
+    fn descriptor_status_mut(&mut self) -> &mut [DescriptorSetStatus<'b>] {
         let BoundPipeline::Vertex { descriptor_status, .. } = 
         &mut self.bound_pipeline else {
             panic!("invalid usage of `PipelineCommands`")

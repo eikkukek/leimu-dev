@@ -361,7 +361,7 @@ struct Inner {
     push_constants: NonNull<[PushConstantRange]>,
     set_count: u32,
     set_layouts: NonNull<vk::DescriptorSetLayout>,
-    resources_per_set: NonNull<u32>,
+    bindings_per_set: NonNull<u32>,
     push_descriptor_sets: NonNull<bool>,
     pack_layout: alloc::Layout,
 }
@@ -476,7 +476,7 @@ impl PipelineLayout {
         let mut set_layouts = NonNull::<vk::DescriptorSetLayout>::dangling();
         let mut resources = NonNull::<ShaderResource>::dangling();
         let mut push_constants = NonNull::<PushConstantRange>::dangling();
-        let mut resources_per_set = NonNull::<u32>::dangling();
+        let mut bindings_per_set = NonNull::<u32>::dangling();
         let mut push_descriptor_sets = NonNull::<bool>::dangling();
         let mut tag_slice_ptr = None;
         let allocation =
@@ -489,7 +489,7 @@ impl PipelineLayout {
                     pack_block(&mut set_layouts, set_count as usize).unwrap(),
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
-                    pack_block(&mut resources_per_set, set_count as usize).unwrap(),
+                    pack_block(&mut bindings_per_set, set_count as usize).unwrap(),
                     pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
                     pack_block(&mut tag_ptr, tag.len()).unwrap(),
                 ]
@@ -514,7 +514,7 @@ impl PipelineLayout {
                     pack_block(&mut set_layouts, set_count as usize).unwrap(),
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
-                    pack_block(&mut resources_per_set, set_count as usize).unwrap(),
+                    pack_block(&mut bindings_per_set, set_count as usize).unwrap(),
                     pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
                 ]
             ).expect("allocation with `allocator` failed")
@@ -532,7 +532,7 @@ impl PipelineLayout {
                 FixedVec32::from_parts(push_constants, 0, push_constant_count as u32),
                 FixedVec32::from_parts(set_layouts, 0, set_count),
                 FixedVec32::from_parts(push_descriptor_sets, 0, set_count),
-                FixedVec32::from_parts(resources_per_set, 0, set_count),
+                FixedVec32::from_parts(bindings_per_set, 0, set_count),
                 true,
             )},
             |(mut a, b, c, d, e, clear)| {
@@ -928,7 +928,7 @@ impl PipelineLayout {
                 set_count: vecs.2.len(),
                 set_layouts,
                 push_descriptor_sets,
-                resources_per_set,
+                bindings_per_set,
                 pack_layout,
             });
         }
@@ -1021,10 +1021,10 @@ impl PipelineLayout {
 
     /// Returns an iterator over `u32` values specifying how many resources there are in each set.
     #[inline]
-    pub fn resources_per_set(&self) -> &[u32] {
+    pub fn bindings_per_set(&self) -> &[u32] {
         unsafe {
             NonNull::slice_from_raw_parts(
-                self.inner().resources_per_set,
+                self.inner().bindings_per_set,
                 self.inner().set_count as usize,
             ).as_ref()
         }

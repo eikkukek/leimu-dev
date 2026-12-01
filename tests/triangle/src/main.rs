@@ -52,9 +52,6 @@ fn main() -> Result<(), leimu::AnyError> {
                 required_features: leimu::Features::from_iter([
                     leimu::vk_khr::swapchain::require(),
                     leimu::vk_10::shader_int64::require(),
-                    leimu::vk_10::sample_rate_shading::require(),
-                    leimu::vk_12::scalar_block_layout::require(),
-                    leimu::vk_12::shader_buffer_int64_atomics::require(),
                     leimu::vk_13::subgroup_size_control::require(),
                     leimu::vk_14::push_descriptor::require(),
                 ]),
@@ -74,13 +71,12 @@ fn main() -> Result<(), leimu::AnyError> {
             }],
             [],
         )?;
-        let command_pool = device.create_descriptor_pool(
+        let descriptor_pool = device.create_descriptor_pool(
             leimu::DescriptorPoolAttributes {
                 tag: Some("descriptor pool"),
-                max_sets: 128u32.try_into().unwrap(),
+                max_sets: 3.try_into().unwrap(),
                 pool_sizes: leimu::DescriptorPoolSizes {
-                    sampler: 128.try_into().ok(),
-                    uniform_texel_buffer: 128.try_into().ok(),
+                    uniform_buffer: 3.try_into().ok(),
                     ..Default::default()
                 }
             },
@@ -116,10 +112,10 @@ fn main() -> Result<(), leimu::AnyError> {
                         ::from_entry_point(leimu::EntryPoint::fragment("main")))?,
                     )
                 )?,
-                set_attributes: &[leimu::PipelineLayoutSetAttributes {
+                set_attributes: &[/*leimu::PipelineLayoutSetAttributes {
                     set: 0,
                     push_descriptor: true,
-                }],
+                }*/],
                 binding_attributes: &[]
             },
             None
@@ -156,10 +152,10 @@ fn main() -> Result<(), leimu::AnyError> {
                     ).color_write_mask(pipeline_state::ColorWriteMask::new(
                         &[leimu::ColorComponents::RGBA]
                     ), false),
-                min_sample_shading: Some(1.0),
+                min_sample_shading: None,
                 vertex_input_binding_stride_dynamic: false,
             },
-            pipeline_layout,
+            &pipeline_layout,
             None
         )?;
         let present_queue = device.get_queue("present queue").unwrap();
@@ -175,7 +171,7 @@ fn main() -> Result<(), leimu::AnyError> {
         let mut command_buffer = command_pool
             .allocate_command_buffer()?
             .with_tag("render pass command buffer");
-        let color_buffers: [Result<leimu::Buffer, leimu::Error>; 3] = array::from_fn(|_| {
+        let color_buffers: [_; 3] = array::from_fn(|_| {
             device.create_buffer(
                 leimu::BufferAttributes {
                     tag: None,
@@ -191,6 +187,38 @@ fn main() -> Result<(), leimu::AnyError> {
             color_buffers.next().unwrap()?,
             color_buffers.next().unwrap()?,
             color_buffers.next().unwrap()?,
+        ];
+        let color_descriptors: [_; 3] = array::from_fn(|i| {
+            let tag = format!("color descriptor set `{i}`");
+            descriptor_pool
+                .create_descriptor_set(
+                    leimu::DescriptorSetAttributes {
+                        tag: Some(&tag),
+                        set: 0,
+                        bindings: &[leimu::DescriptorBinding {
+                            binding: 0,
+                            resources: leimu::BindingResources::Buffer(&[
+                                leimu::BufferBinding {
+                                    buffer: &color_buffers[i],
+                                    offset: 0,
+                                    range: None,
+                                }
+                            ]),
+                        }]
+                    },
+                    &pipeline_layout,
+                    None,
+                    None
+                )
+        });
+        let mut color_descriptors = color_descriptors.into_iter();
+        let color_descriptors = [
+            color_descriptors.next().unwrap()?
+                .result()?,
+            color_descriptors.next().unwrap()?
+                .result()?,
+            color_descriptors.next().unwrap()?
+                .result()?,
         ];
         let tmp_arena = Arena
             ::with_fallback(1 << 16)
@@ -293,6 +321,11 @@ fn main() -> Result<(), leimu::AnyError> {
             )?;
             pass.bind_vertex_pipeline(&pipeline)?;
             pass.pipeline_commands()
+                .bind_descriptor_sets(
+                    0,
+                    &[&color_descriptors[current_frame]],
+                )?;
+            /*pass.pipeline_commands()
                 .push_resource_binding(
                     0,
                     0,
@@ -301,7 +334,7 @@ fn main() -> Result<(), leimu::AnyError> {
                         offset: 0,
                         range: None,
                     }]),
-                )?;
+                )?;*/
             pass.draw(
                 3, 1,
                 0, 0,
