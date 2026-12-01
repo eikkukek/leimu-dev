@@ -344,8 +344,8 @@ impl<'a> ShaderStageAttributes<'a> {
     ///
     /// # Valid usage
     /// - For each entry:
-    ///     - there **must** exist a specialization constant whose `SpecId` decoration matches
-    ///       [`spec_id`], and whose type matches the type of the specified [`value`].
+    ///     - if there exist a specialization constant whose `SpecId` decoration matches
+    ///       [`spec_id`] its type **must** match the type of the specified [`value`], and
     ///     - the entry's `spec_id` **must** be unique within the set.
     ///
     /// [`spec_id`]: SpecializationEntry::spec_id
