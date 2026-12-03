@@ -151,14 +151,14 @@ pub struct DeviceQueueAttributes<'a> {
     ///   [`discrete_queue_priorities`].
     ///
     /// [`discrete_queue_priorities`]: GpuLimits::discrete_queue_priorities
-    pub queue_priorities: Vec<f32>,
+    pub queue_priorities: &'a [f32],
     /// A slice specifying the names of queues withing the queue family.
     ///
     /// The queues can be queried with [`Device::get_queue`].
     ///
     /// # Valid usage
     /// - The names **must** be unique within all queues across all [`DeviceQueueAttributes`].
-    pub queue_tags: Vec<&'a str>,
+    pub queue_tags: &'a [&'a str],
 }
 impl SortByKey for DeviceQueueAttributes<'_> {
     type Key = u32;
@@ -478,7 +478,7 @@ impl Device {
             for (i, (&name, priority)) in last_q
                 .queue_tags
                 .iter()
-                .zip(&last_q.queue_priorities).enumerate()
+                .zip(last_q.queue_priorities).enumerate()
             {
                 queue_indices_and_names.push((last_q.queue_family_index, i as u32, name, flags));
                 if !discrete_priorities.contains(&priority) {
@@ -519,7 +519,10 @@ impl Device {
                 last_q.queue_tags.len(), last_q.queue_priorities.len(),
             ))?
         }
-        for (i, (&name, priority)) in last_q.queue_tags.iter().zip(&last_q.queue_priorities).enumerate() {
+        for (i, (&name, priority)) in last_q.queue_tags
+            .iter().zip(last_q.queue_priorities)
+            .enumerate()
+        {
             queue_indices_and_names.push((last_q.queue_family_index, i as u32, name, q_flags));
             if !discrete_priorities.contains(&priority) {
                 discrete_priorities.push(priority);

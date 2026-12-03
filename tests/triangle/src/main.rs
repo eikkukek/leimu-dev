@@ -38,8 +38,7 @@ fn main() -> Result<(), leimu::AnyError> {
     if let Some(res) = run_app::<_, leimu::AnyError>(async |mut event_loop| {
         let instance = leimu::Instance
             ::new_in_display(
-                event_loop.display_handle().expect("failed to get display handle")
-                    .as_raw()
+                &*event_loop,
             )?;
         let window = event_loop.create_window(window::WindowAttributes::default()
             .with_title("test")
@@ -66,8 +65,8 @@ fn main() -> Result<(), leimu::AnyError> {
             gpu.index,
             [leimu::DeviceQueueAttributes {
                 queue_family_index: present_family.index,
-                queue_priorities: vec![1.0],
-                queue_tags: vec!["present queue"],
+                queue_priorities: &[1.0],
+                queue_tags: &["present queue"],
             }],
             [],
         )?;
@@ -237,7 +236,6 @@ fn main() -> Result<(), leimu::AnyError> {
                             window_height: new_size.height,
                             desired_image_count: 3,
                             clip: true,
-                            force_recreate: false,
                             select_surface_format: &mut |formats| {
                                 formats.iter()
                                     .enumerate()

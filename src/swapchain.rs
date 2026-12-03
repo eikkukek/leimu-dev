@@ -167,8 +167,6 @@ pub struct PresentParameters<'a> {
     ///
     /// [surface]: Swapchain::surface
     pub clip: bool,
-    /// Forces a swapchain recreation.
-    pub force_recreate: bool,
     /// A user-defined closure used for selecting the surface format when the swapchain is created.
     ///
     /// The returned value is the index of the surface format in the argument slice. If the index is

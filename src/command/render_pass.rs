@@ -1449,6 +1449,79 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
         }
     }
 
+    /// Binds an index buffer.
+    ///
+    /// # Valid usage
+    /// - `offset`
+    pub fn bind_index_buffer(
+        &mut self,
+        buffer: &Buffer,
+        offset: DeviceSize,
+        index_type: IndexType,
+    ) -> Result<(), Error> {
+        if offset >= buffer.size() {
+            Err(err!(
+                "`offset` `{offset}` is not less than the buffer size `{}`",
+                buffer.size(),
+            ))?
+        }
+        let device = self.recorder.command_buffer.device();
+        match index_type {
+            IndexType::U16 => {
+                if !(buffer.memory().offset + offset).is_multiple_of(2) {
+                    Err(err!(
+                        "the address of the memory backing `buffer` + `offset` is not a multiple of index size `2`",
+                    ))?
+                }
+            },
+            IndexType::U32 => {
+                if !(buffer.memory().offset + offset).is_multiple_of(4) {
+                    Err(err!(
+                        "the address of the memory backing `buffer` + `offset` is not a multiple of index size `4`",
+                    ))?
+                }
+            },
+            IndexType::U8 => if !device.is_feature_enabled(vk_14::index_type_uint8::NAME)
+            {
+                Err(err!(
+                    "index type `U8` used, but the `vk_14::index_type_uint8` feature is not enabled"
+                ))?
+            },
+        }
+        if !buffer
+            .usage()
+            .contains(BufferUsages::INDEX_BUFFER)
+        {
+            Err(err!(
+                "`buffer` was not created with the `INDEX_BUFFER` usage",
+            ))?
+        }
+        unsafe {
+            device.functions()
+                .cmd_bind_index_buffer(
+                    self.recorder.command_buffer.handle(),
+                    buffer.handle(),
+                    offset,
+                    index_type.into(),
+                );
+        }
+        let queue_family_index = self.recorder.command_buffer
+            .pool()
+            .queue().family_index();
+        self.recorder.command_buffer
+            .state_cache.as_mut()
+            .unwrap()
+            .insert_buffer(
+                buffer.clone(),
+                BufferState {
+                    queue_family_index,
+                    stage: vk::PipelineStageFlags2::INDEX_INPUT,
+                    access: vk::AccessFlags2::INDEX_READ,
+                }
+            );
+        Ok(())
+    }
+
     /// Issues a draw call.
     ///
     /// # Valid usage
