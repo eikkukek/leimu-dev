@@ -4,7 +4,7 @@ use core::{
     slice,
 };
 
-use raw_window_handle::RawDisplayHandle;
+use raw_window_handle::{RawDisplayHandle, HasDisplayHandle};
 
 use tuhka::{self, vk, window};
 
@@ -98,7 +98,7 @@ impl Instance {
   
     /// Creates a new instane with `display_handle`.
     pub fn new_in_display(
-        display_handle: RawDisplayHandle,
+        display_handle: impl HasDisplayHandle,
     ) -> Result<Self, Error> {
         let library = unsafe {
             tuhka::Library::load()
@@ -106,7 +106,13 @@ impl Instance {
         let mut allocator = create_allocator();
         let mut found_layers = vec32![];
         let enable_layers = get_layers(&library, &mut found_layers)?;
-        let enable_extensions = get_extensions_in_disp(&library, display_handle)?;
+        let raw_display_handle = display_handle.display_handle()
+            .map_err(|_| err!("failed to get display handle"))?
+            .as_raw();
+        let enable_extensions = get_extensions_in_disp(
+            &library,
+            raw_display_handle,
+        )?;
         let app_info = vk::ApplicationInfo::default()
             .application_name(application_name().1)
             .application_version(application_version().as_u32())
@@ -135,7 +141,7 @@ impl Instance {
             surface_functions: Some(tuhka::khr::surface::Instance::new(&functions)),
             functions,
             library,
-            display_handle: Some(OnlyEqDisplayHandle(display_handle)),
+            display_handle: Some(OnlyEqDisplayHandle(raw_display_handle)),
             allocator,
         }.arced()})
     }

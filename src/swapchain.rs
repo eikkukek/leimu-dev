@@ -54,6 +54,8 @@ pub enum AcquireImageResult<'a, 'b> {
     Timeout(Duration),
     /// The swapchain failed to acquire the next image, because the swapchain is out of date.
     OutOfDate,
+    /// The swapchain's extent is zero and can't be used until the extent is greater than zero.
+    Minimized,
 }
 
 /// The format of a [`Surface`].
@@ -103,18 +105,25 @@ impl Drop for Fence {
     }
 }
 
+struct OldSwapchain {
+    swapchain: vk::SwapchainKHR,
+    semaphores: smallvec::SmallVec<[vk::Semaphore; 8]>,
+    image_count: u32,
+    frame_counter: u32,
+}
+
 struct State {
     handle: Option<vk::SwapchainKHR>,
-    old_handles: Vec32<vk::SwapchainKHR>,
     image_views: Vec32<ImageView>,
     in_flight_fences: Vec32<Fence>,
     command_buffers: Vec32<CommandBuffer>,
+    old_swapchains: Vec32<OldSwapchain>,
     frame_index: u32,
-    ran_full_cycle: bool,
     width: u32,
     height: u32,
     desired_image_count: u32,
     error: Option<Error>,
+    minimized: bool,
     image_active: bool,
 }
 
@@ -138,23 +147,26 @@ impl Drop for Inner<'_> {
             self.device.functions()
                 .device_wait_idle().ok();
         }
-        for &handle in &state.old_handles {
-            unsafe {
-                self.device.use_allocation_callbacks(|cb| { swapchain_functions.destroy_swapchain(
-                    handle,
+        self.device.use_allocation_callbacks(|cb| unsafe {
+            for swapchain in state.old_swapchains
+                .iter()
+                .map(|sc| {
+                    for &semaphore in &sc.semaphores {
+                        self.device
+                            .functions()
+                            .destroy_semaphore(semaphore, cb);
+                    }
+                    sc.swapchain
+                })
+                .chain(state.handle.take())
+            {
+                swapchain_functions.destroy_swapchain(
+                    swapchain,
                     cb,
-                )});
+                )
             }
-        }
-        state.old_handles.clear();
-        if let Some(handle) = state.handle.take() {
-            unsafe {
-                self.device.use_allocation_callbacks(|cb| { swapchain_functions.destroy_swapchain(
-                    handle,
-                    cb,
-                ) });
-            }
-        }
+        });
+        state.old_swapchains.clear();
         state.image_views.clear();
         if let Some(tag) = &self.tag {
             log::trace!("destroyed `Swapchain` `{tag}`");
@@ -180,8 +192,6 @@ pub struct PresentParameters<'a> {
     ///
     /// [surface]: Swapchain::surface
     pub clip: bool,
-    /// Forces a swapchain recreation.
-    pub force_recreate: bool,
     /// A user-defined closure used for selecting the surface format when the swapchain is created.
     ///
     /// The returned value is the index of the surface format in the argument slice. If the index is
@@ -250,7 +260,6 @@ impl<'a> Swapchain<'a> {
                 device,
                 state: Mutex::new(State {
                     handle: None,
-                    old_handles: vec32![],
                     image_views: vec32![],
                     in_flight_fences: vec32![],
                     command_buffers: vec32![],
@@ -260,7 +269,8 @@ impl<'a> Swapchain<'a> {
                     desired_image_count: 1,
                     error: None,
                     image_active: false,
-                    ran_full_cycle: false,
+                    old_swapchains: vec32![],
+                    minimized: false,
                 }),
                 command_pool,
             }.arced()
@@ -290,6 +300,13 @@ impl<'a> Swapchain<'a> {
         params: &mut PresentParameters<'_>,
     ) -> Result<(), Error> {
         let mut lock = self.inner.state.lock();
+        if params.window_width == 0
+            || params.window_height == 0
+        {
+            lock.minimized = true;
+            return Ok(())
+        }
+        lock.minimized = false;
         if lock.image_active {
             Err(err!(
                 "`Swapchain::configure` called while an acquired image is active",
@@ -307,9 +324,10 @@ impl<'a> Swapchain<'a> {
             .get_feature(vk_khr::swapchain::NAME)
             .unwrap()
             .get(self.device());
-        if let Some(handle) = lock.handle.take() {
-            lock.old_handles.push(handle);
-        }
+        let old_swapchain = lock.handle
+            .take()
+            .unwrap_or(vk::SwapchainKHR::null());
+        let old_image_count = lock.image_views.len();
         lock.image_views.clear();
         let physical_device = self.device().gpu_info().handle;
         let capabilities = unsafe { surface_functions
@@ -425,10 +443,26 @@ impl<'a> Swapchain<'a> {
             .pre_transform(capabilities.current_transform)
             .composite_alpha(vk_composite_alpha)
             .present_mode(present_mode)
-            .clipped(params.clip);
+            .clipped(params.clip)
+            .old_swapchain(old_swapchain);
         let handle = self.device().use_allocation_callbacks(|cb| unsafe { swapchain_functions
             .create_swapchain(&create_info, cb)
         }.describe_err("failed to create `VkSwapchain`"))?;
+        if !old_swapchain.is_null() {
+            let semaphores = lock.command_buffers
+                [0..old_image_count as usize]
+                .iter_mut()
+                .map(|command_buffer| command_buffer
+                    .exchange_binary_semaphore()
+                    .unwrap()
+                ).collect();
+            lock.old_swapchains.push(OldSwapchain {
+                swapchain: old_swapchain,
+                semaphores,
+                image_count: old_image_count,
+                frame_counter: 0,
+            });
+        }
         let guard = DropGuard::new(
             handle,
             |handle| unsafe {
@@ -481,14 +515,13 @@ impl<'a> Swapchain<'a> {
                 || Fence::new(device.clone()),
             );
         }
-        for i in 0..image_views.len() {
-            lock.command_buffers.insert(
-                i as usize,
-                self.inner.command_pool
-                    .allocate_command_buffer()
-                    .map(CommandBuffer::with_binary_semaphore)
-                    .describe_err("failed to allocate command buffer")?,
-            );
+        if lock.command_buffers.len() < image_views.len() {
+            lock.command_buffers.try_resize_with(
+                image_views.len(),
+                ||  self.inner.command_pool
+                        .allocate_command_buffer()
+                        .map(CommandBuffer::with_binary_semaphore)
+            ).describe_err("failed to allocate command buffer")?
         }
         DropGuard::dismiss(guard);
         lock.handle = Some(handle);
@@ -497,7 +530,6 @@ impl<'a> Swapchain<'a> {
         lock.height = height;
         lock.desired_image_count = params.desired_image_count;
         lock.frame_index = 0;
-        lock.ran_full_cycle = false;
         Ok(())
     }
 
@@ -512,6 +544,9 @@ impl<'a> Swapchain<'a> {
     ) -> Result<AcquireImageResult<'b, 'a>, Error>
     { 
         let mut lock = self.inner.state.lock();
+        if lock.minimized {
+            return Ok(AcquireImageResult::Minimized)
+        }
         if lock.image_active {
             Err(err!(
                 "attempting to acquire an image from `Swapchain` while another image is active",
@@ -654,26 +689,27 @@ impl<'a> Swapchain<'a> {
         );
         recorder.finish();
         let _poll = device.poll([&mut *command_buffer], Some(alloc))?;
-        lock.ran_full_cycle |= lock.frame_index + 1 == lock.in_flight_fences.len();
         lock.frame_index = (lock.frame_index + 1) % lock.in_flight_fences.len();
         let swapchain_functions = device
             .get_feature(vk_khr::swapchain::NAME)
             .unwrap()
             .get(device);
         let wait_semaphore = &[command_buffer.get_binary_semaphore().unwrap()];
-        if lock.ran_full_cycle {
-            for &handle in &lock.old_handles {
-                device.use_allocation_callbacks(|cb| unsafe { swapchain_functions.destroy_swapchain(
-                    handle,
-                    cb,
-                ) });
+        lock.old_swapchains.retain_mut(|sc| unsafe {
+            if sc.frame_counter >= sc.image_count {
+                device.use_allocation_callbacks(|cb| unsafe {
+                    swapchain_functions.destroy_swapchain(sc.swapchain, cb);
+                    for &semaphore in &sc.semaphores {
+                        device.functions()
+                            .destroy_semaphore(semaphore, cb);
+                    }
+                });
+                false
+            } else {
+                sc.frame_counter += 1;
+                true
             }
-            let range = lock.image_views.len()..lock.command_buffers.len();
-            for i in range.rev() {
-                lock.command_buffers.remove(i as usize);
-            }
-            lock.old_handles.clear();
-        }
+        });
         let swapchains = &[lock.handle.unwrap()];
         let image_indices = &[image_index];
         unsafe {

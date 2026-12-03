@@ -189,6 +189,21 @@ impl CommandBuffer {
     }
 
     #[inline]
+    pub fn exchange_binary_semaphore(&mut self) -> Option<vk::Semaphore> {
+        let old = self.binary_semaphore.take();
+        let handle = self.pool().device().use_allocation_callbacks(|cb| unsafe { self.pool()
+            .device()
+            .functions()
+            .create_semaphore(
+                &vk::SemaphoreCreateInfo::default(),
+                cb,
+            ).expect("failed to create `VkSemaphore`")
+        });
+        self.binary_semaphore = Some(handle);
+        old
+    }
+
+    #[inline]
     pub(crate) fn get_binary_semaphore(&self) -> Option<vk::Semaphore> {
         self.binary_semaphore
     }

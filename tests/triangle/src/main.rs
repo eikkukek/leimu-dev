@@ -38,8 +38,7 @@ fn main() -> Result<(), leimu::AnyError> {
     if let Some(res) = run_app::<_, leimu::AnyError>(async |mut event_loop| {
         let instance = leimu::Instance
             ::new_in_display(
-                event_loop.display_handle().expect("failed to get display handle")
-                    .as_raw()
+                &*event_loop,
             )?;
         let window = event_loop.create_window(window::WindowAttributes::default()
             .with_title("test")
@@ -67,8 +66,8 @@ fn main() -> Result<(), leimu::AnyError> {
             gpu.index,
             [leimu::DeviceQueueAttributes {
                 queue_family_index: present_family.index,
-                queue_priorities: vec![1.0],
-                queue_tags: vec!["present queue"],
+                queue_priorities: &[1.0],
+                queue_tags: &["present queue"],
             }],
             [],
         )?;
@@ -230,7 +229,7 @@ fn main() -> Result<(), leimu::AnyError> {
         let val: f32 = 97.0 / 100.0;
         let mut delta_counter = std::time::Instant::now();
         let mut window_size = window.inner_size();
-        let mut update_swapchain = false;
+        let mut update_swapchain = true;
         while event_loop.poll().await {
             match event_loop.event() {
                 Event::WindowEvent { event, .. } => match event {
@@ -250,7 +249,6 @@ fn main() -> Result<(), leimu::AnyError> {
                     window_height: window_size.height,
                     desired_image_count: 4,
                     clip: true,
-                    force_recreate: false,
                     select_surface_format: &mut |formats| {
                         formats.iter()
                             .enumerate()
@@ -266,6 +264,7 @@ fn main() -> Result<(), leimu::AnyError> {
                     },
                     select_composite_alpha: &mut |_| leimu::CompositeAlphaBit::Opaque
                 })?;
+                update_swapchain = false;
             }
             let delta_time = delta_counter
                 .elapsed()
@@ -294,9 +293,13 @@ fn main() -> Result<(), leimu::AnyError> {
             )? {
                 leimu::AcquireImageResult::Ok(image) => image,
                 leimu::AcquireImageResult::Suboptimal(image) => {
+                    update_swapchain = true;
                     image
                 },
-                _ => continue,
+                _ => {
+                    update_swapchain = true;
+                    continue
+                },
             };
             let mut recorder = command_buffer.start_recording(
                 leimu::duration_from_secs(1.0),
