@@ -105,10 +105,12 @@ impl Drop for Fence {
 
 struct State {
     handle: Option<vk::SwapchainKHR>,
+    old_handles: Vec32<vk::SwapchainKHR>,
     image_views: Vec32<ImageView>,
     in_flight_fences: Vec32<Fence>,
     command_buffers: Vec32<CommandBuffer>,
     frame_index: u32,
+    ran_full_cycle: bool,
     width: u32,
     height: u32,
     desired_image_count: u32,
@@ -128,23 +130,34 @@ impl Drop for Inner<'_> {
 
     fn drop(&mut self) {
         let state = self.state.get_mut();
-        if let Some(handle) = state.handle.take() {
-            state.image_views.clear();
-            let swapchain_functions = self.device
-                .get_feature(vk_khr::swapchain::NAME)
-                .unwrap()
-                .get(&self.device);
+        let swapchain_functions = self.device
+            .get_feature(vk_khr::swapchain::NAME)
+            .unwrap()
+            .get(&self.device);
+        unsafe {
+            self.device.functions()
+                .device_wait_idle().ok();
+        }
+        for &handle in &state.old_handles {
             unsafe {
-                self.device.functions()
-                    .device_wait_idle().ok();
+                self.device.use_allocation_callbacks(|cb| { swapchain_functions.destroy_swapchain(
+                    handle,
+                    cb,
+                )});
+            }
+        }
+        state.old_handles.clear();
+        if let Some(handle) = state.handle.take() {
+            unsafe {
                 self.device.use_allocation_callbacks(|cb| { swapchain_functions.destroy_swapchain(
                     handle,
                     cb,
                 ) });
             }
-            if let Some(tag) = &self.tag {
-                log::trace!("destroyed `Swapchain` `{tag}`");
-            }
+        }
+        state.image_views.clear();
+        if let Some(tag) = &self.tag {
+            log::trace!("destroyed `Swapchain` `{tag}`");
         }
     }
 }
@@ -237,6 +250,7 @@ impl<'a> Swapchain<'a> {
                 device,
                 state: Mutex::new(State {
                     handle: None,
+                    old_handles: vec32![],
                     image_views: vec32![],
                     in_flight_fences: vec32![],
                     command_buffers: vec32![],
@@ -246,6 +260,7 @@ impl<'a> Swapchain<'a> {
                     desired_image_count: 1,
                     error: None,
                     image_active: false,
+                    ran_full_cycle: false,
                 }),
                 command_pool,
             }.arced()
@@ -293,19 +308,7 @@ impl<'a> Swapchain<'a> {
             .unwrap()
             .get(self.device());
         if let Some(handle) = lock.handle.take() {
-            unsafe {
-                self.device()
-                    .functions()
-                    .device_wait_idle()
-                    .describe_err("GPU hang")?;
-                self.device()
-                    .use_allocation_callbacks(|cb| {
-                        swapchain_functions.destroy_swapchain(
-                            handle,
-                            cb,
-                        )
-                });
-            }
+            lock.old_handles.push(handle);
         }
         lock.image_views.clear();
         let physical_device = self.device().gpu_info().handle;
@@ -472,23 +475,29 @@ impl<'a> Swapchain<'a> {
                     None,
                 ).expect("failed to create swapchain image view")
             }).collect();
-        lock.in_flight_fences.resize_with(
-            image_views.len(),
-            || Fence::new(device.clone()),
-        );
-        lock.command_buffers.try_resize_with(
-            image_views.len(),
-            || self.inner.command_pool
-                .allocate_command_buffer()
-                .map(CommandBuffer::with_binary_semaphore)
-        ).describe_err("failed to allocate command buffer")?;
+        if lock.in_flight_fences.len() < image_views.len() {
+            lock.in_flight_fences.resize_with(
+                image_views.len(),
+                || Fence::new(device.clone()),
+            );
+        }
+        for i in 0..image_views.len() {
+            lock.command_buffers.insert(
+                i as usize,
+                self.inner.command_pool
+                    .allocate_command_buffer()
+                    .map(CommandBuffer::with_binary_semaphore)
+                    .describe_err("failed to allocate command buffer")?,
+            );
+        }
         DropGuard::dismiss(guard);
-        lock.frame_index = 0;
         lock.handle = Some(handle);
         lock.image_views = image_views;
         lock.width = width;
         lock.height = height;
         lock.desired_image_count = params.desired_image_count;
+        lock.frame_index = 0;
+        lock.ran_full_cycle = false;
         Ok(())
     }
 
@@ -645,11 +654,26 @@ impl<'a> Swapchain<'a> {
         );
         recorder.finish();
         let _poll = device.poll([&mut *command_buffer], Some(alloc))?;
+        lock.ran_full_cycle |= lock.frame_index + 1 == lock.in_flight_fences.len();
         lock.frame_index = (lock.frame_index + 1) % lock.in_flight_fences.len();
         let swapchain_functions = device
             .get_feature(vk_khr::swapchain::NAME)
             .unwrap()
             .get(device);
+        let wait_semaphore = &[command_buffer.get_binary_semaphore().unwrap()];
+        if lock.ran_full_cycle {
+            for &handle in &lock.old_handles {
+                device.use_allocation_callbacks(|cb| unsafe { swapchain_functions.destroy_swapchain(
+                    handle,
+                    cb,
+                ) });
+            }
+            let range = lock.image_views.len()..lock.command_buffers.len();
+            for i in range.rev() {
+                lock.command_buffers.remove(i as usize);
+            }
+            lock.old_handles.clear();
+        }
         let swapchains = &[lock.handle.unwrap()];
         let image_indices = &[image_index];
         unsafe {
@@ -659,7 +683,7 @@ impl<'a> Swapchain<'a> {
                     &vk::PresentInfoKHR::default()
                         .swapchains(swapchains)
                         .image_indices(image_indices)
-                        .wait_semaphores(&[command_buffer.get_binary_semaphore().unwrap()])
+                        .wait_semaphores(wait_semaphore)
                 )
             {
                 Ok(_) => {

@@ -44,6 +44,7 @@ fn main() -> Result<(), leimu::AnyError> {
         let window = event_loop.create_window(window::WindowAttributes::default()
             .with_title("test")
             .with_inner_size(winit::dpi::PhysicalSize::new(799, 200))
+            .with_min_inner_size(winit::dpi::PhysicalSize::new(1, 1))
             .with_resizable(true)
         )?;
         let surface = instance.create_surface(Some("test surface"), &window)?;
@@ -228,31 +229,13 @@ fn main() -> Result<(), leimu::AnyError> {
         let sat: f32 = 94.0 / 100.0;
         let val: f32 = 97.0 / 100.0;
         let mut delta_counter = std::time::Instant::now();
+        let mut window_size = window.inner_size();
+        let mut update_swapchain = false;
         while event_loop.poll().await {
             match event_loop.event() {
                 Event::WindowEvent { event, .. } => match event {
                     WindowEvent::Resized(new_size) => {
-                        swapchain.update(&mut leimu::PresentParameters {
-                            window_width: new_size.width,
-                            window_height: new_size.height,
-                            desired_image_count: 3,
-                            clip: true,
-                            force_recreate: false,
-                            select_surface_format: &mut |formats| {
-                                formats.iter()
-                                    .enumerate()
-                                    .find_map(|(i, format)|
-                                        if format.color_space == leimu::ColorSpace::SRGB_NONLINEAR_KHR
-                                            && format.format == leimu::Format::B8g8r8a8_Srgb
-                                        {
-                                            Some(i)
-                                        } else {
-                                            None
-                                        }
-                                    ).unwrap_or(0)
-                            },
-                            select_composite_alpha: &mut |_| leimu::CompositeAlphaBit::Opaque
-                        })?;
+                        window_size = new_size;
                         continue;
                     },
                     WindowEvent::CloseRequested => break,
@@ -260,6 +243,29 @@ fn main() -> Result<(), leimu::AnyError> {
                     _ => continue,
                 },
                 _ => continue,
+            }
+            if update_swapchain {
+                swapchain.update(&mut leimu::PresentParameters {
+                    window_width: window_size.width,
+                    window_height: window_size.height,
+                    desired_image_count: 4,
+                    clip: true,
+                    force_recreate: false,
+                    select_surface_format: &mut |formats| {
+                        formats.iter()
+                            .enumerate()
+                            .find_map(|(i, format)|
+                                if format.color_space == leimu::ColorSpace::SRGB_NONLINEAR_KHR
+                                    && format.format == leimu::Format::B8g8r8a8_Srgb
+                                {
+                                    Some(i)
+                                } else {
+                                    None
+                                }
+                            ).unwrap_or(0)
+                    },
+                    select_composite_alpha: &mut |_| leimu::CompositeAlphaBit::Opaque
+                })?;
             }
             let delta_time = delta_counter
                 .elapsed()
@@ -287,7 +293,9 @@ fn main() -> Result<(), leimu::AnyError> {
                 None
             )? {
                 leimu::AcquireImageResult::Ok(image) => image,
-                leimu::AcquireImageResult::Suboptimal(image) => image,
+                leimu::AcquireImageResult::Suboptimal(image) => {
+                    image
+                },
                 _ => continue,
             };
             let mut recorder = command_buffer.start_recording(

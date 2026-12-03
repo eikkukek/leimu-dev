@@ -20,6 +20,7 @@ fn main() -> Result<(), leimu::Error> {
             )?;
         let window = event_loop.create_window(window::WindowAttributes::default()
             .with_title("test")
+            .with_min_inner_size(winit::dpi::PhysicalSize::new(1, 1))
         ).describe_err("failed to create window")?;
         let surface = instance.create_surface(Some("test surface"), &window)?;
         let suitable_gpus = instance
@@ -167,7 +168,7 @@ fn main() -> Result<(), leimu::Error> {
                 min_sample_shading: Some(1.0),
                 vertex_input_binding_stride_dynamic: false,
             },
-            pipeline_layout,
+            &pipeline_layout,
             None
         ).describe_err("failed to create vertex pipeline")?;
         let present_queue = device.get_queue("present queue").unwrap();
@@ -190,12 +191,12 @@ fn main() -> Result<(), leimu::Error> {
             match event_loop.event() {
                 Event::WindowEvent { event, .. } => match event {
                     WindowEvent::Resized(new_size) => {
-                        swapchain.configure(&mut leimu::PresentParameters {
+                        swapchain.update(&mut leimu::PresentParameters {
                             window_width: new_size.width,
                             window_height: new_size.height,
                             desired_image_count: 3,
+                            force_recreate: true,
                             clip: true,
-                            force_recreate: false,
                             select_surface_format: &mut |formats| {
                                 formats.iter()
                                     .enumerate()
