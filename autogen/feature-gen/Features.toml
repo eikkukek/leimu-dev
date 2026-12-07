@@ -24,13 +24,6 @@ doc = ["Vulkan features from extensions prefixed by `KHR`."]
 doc = ["Vulkan features from extensions prefixed by `EXT`."]
 # vk_10
 [[vk_10.features]]
-title = "robust_buffer_access"
-doc = [
-  "Enables [roubst buffer acess][1] guarantees for shader buffer accesses",
-  "",
-  "[1]: https://docs.vulkan.org/spec/latest/chapters/shaders.html#shaders-robust-buffer-access",
-]
-[[vk_10.features]]
 title = "full_draw_index_uint32"
 doc = [
   "Specifies the full 32-bit range of indices is supported for indexed draw calls when using",

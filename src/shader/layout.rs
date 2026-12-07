@@ -254,9 +254,9 @@ impl PipelineLayoutType
     }
 }
 
-/// Additional attributes for a [`PipelineLayout`] binding.
+/// Additional attributes for a descriptor set layout binding in a [`PipelineLayout`].
 #[derive(Clone, Copy)]
-pub struct PipelineLayoutBindingAttributes<'a> {
+pub struct DescriptorBindingAttributes<'a> {
     /// The set of the binding.
     pub set: u32,
     /// The binding within [`set`][Self::set].
@@ -280,9 +280,9 @@ pub struct PipelineLayoutBindingAttributes<'a> {
     pub fill_struct_hole: Option<NonZeroU32>,
 }
 
-/// Additional attributes for a [`PipelineLayout`] (descriptor) set.
+/// Additional attributes for a descriptor set layout in a [`PipelineLayout`].
 #[derive(Clone, Copy)]
-pub struct PipelineLayoutSetAttributes {
+pub struct DescriptorSetLayoutAttributes {
     /// The set these attributes target.
     pub set: u32,
     /// Whether the set is a push descriptor set and is directly pushed to the [`CommandBuffer`]
@@ -315,9 +315,9 @@ pub struct PipelineLayoutAttributes<'a> {
     /// [`binding`]: Uniform::binding
     pub ty: PipelineLayoutType,
     /// Specifies additional attributes for specific sets.
-    pub set_attributes: &'a [PipelineLayoutSetAttributes],
+    pub set_attributes: &'a [DescriptorSetLayoutAttributes],
     /// Specifies additional attributes for specific `set/binding` pairs.
-    pub binding_attributes: &'a [PipelineLayoutBindingAttributes<'a>],
+    pub binding_attributes: &'a [DescriptorBindingAttributes<'a>],
 }
 
 impl PipelineLayoutAttributes<'_> {
@@ -816,7 +816,7 @@ impl PipelineLayout {
                 .iter()
                 .find(|s| s.set == i)
                 .copied()
-                .unwrap_or(PipelineLayoutSetAttributes {
+                .unwrap_or(DescriptorSetLayoutAttributes {
                     set: i,
                     push_descriptor: false,
                 });
@@ -1008,7 +1008,7 @@ impl PipelineLayout {
     }
 
     /// Returns a slice over boolean values indicating which sets were created with the
-    /// [`PipelineLayoutSetAttributes::push_descriptor`] set to `true`.
+    /// [`DescriptorSetLayoutAttributes::push_descriptor`] set to `true`.
     #[inline]
     pub fn push_descriptor_sets(&self) -> &[bool] {
         unsafe {

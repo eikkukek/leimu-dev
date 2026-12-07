@@ -335,3 +335,15 @@ impl<T> NonNullExt<T> for ::core::ptr::NonNull<[T]> {
         }
     }
 }
+trait NonZeroOptionExt<T> {
+
+    fn unwrap_or_sentinel(self, sentinel: T) -> T;
+}
+
+impl NonZeroOptionExt<u32> for Option<core::num::NonZeroU32> {
+
+    #[inline]
+    fn unwrap_or_sentinel(self, sentinel: u32) -> u32 {
+        self.map(|n| n.get()).unwrap_or(sentinel)
+    }
+}

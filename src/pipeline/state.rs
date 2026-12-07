@@ -8,7 +8,6 @@ use bytemuck::{
 
 use crate::*;
 
-use mem::alloc_vec::FixedVec32;
 
 /// An enumeration of [pipeline states][crate::pipeline_state].
 #[repr(i32)]
@@ -361,7 +360,6 @@ pub struct PipelineStateContext<'a> {
     pub(crate) stippled_lines: bool,
     pub(crate) vertex_input_variables: &'a [UserDefinedVariable],
     pub(crate) deny_non_zero_first_instance: bool,
-    pub(crate) alloc: &'a dyn Allocator,
 }
 
 impl<'a> PipelineStateContext<'a> {
@@ -373,7 +371,7 @@ impl<'a> PipelineStateContext<'a> {
 }
 
 /// A trait for [`pipeline_state`] objects.
-pub trait PipelineStateObject: Default + Clone {
+pub(crate) trait PipelineStateObject: Default + Clone {
 
     /// The [`DynamicState`] kind of this state..
     const KIND: DynamicState;
@@ -1357,6 +1355,18 @@ pub mod pipeline_state {
             let mut any_input_rate_divisor = self.bindings
                 .first()
                 .is_some_and(|b| { zero_divisor = b.divisor == 0; b.divisor != 1});
+            let max_stride = device
+                .gpu_info()
+                .limits.max_vertex_input_binding_stride();
+            let max_bindings = device
+                .gpu_info()
+                .limits.max_vertex_input_bindings();
+            let max_attributes = device
+                .gpu_info()
+                .limits.max_vertex_input_attributes();
+            let max_offset = device
+                .gpu_info()
+                .limits.max_vertex_input_attribute_offset();
             for i in 0..self.bindings.len().saturating_sub(1) as usize {
                 let binding = self.bindings[i + 1];
                 zero_divisor |= binding.divisor == 0;
@@ -1366,6 +1376,26 @@ pub mod pipeline_state {
                         "binding `{}` is repeated", self.bindings[i].binding
                     ))?
                 }
+                if binding.stride > max_stride {
+                    Err(err!(
+                        "the `stride` member `{}` of binding `{}` is greater than the maxmimum allowed stride `{max_stride}`",
+                        binding.stride,
+                        binding.binding,
+                    ))?
+                }
+                if binding.binding > max_bindings {
+                    Err(err!(
+                        "the binding number `{}` is greater than the maximum allowed binding count `{max_bindings}`",
+                        binding.binding,
+                    ))?
+                }
+            }
+            if zero_divisor
+                && device.is_feature_enabled(vk_14::vertex_attribute_instance_rate_zero_divisor::NAME) {
+                Err(err!(
+                    "a `divisor` in vertex bindings is zero, but the {}",
+                    "`vk_14::vertex_attribute_instance_rate_zero_divisor` feature is not enabled"
+                ))?
             }
             if let Some(attr) = self.attributes.first() &&
                 !self.bindings.iter().any(|b| attr.binding == b.binding)
@@ -1386,6 +1416,28 @@ pub mod pipeline_state {
                     Err(err!(
                         "attribute with location `{}` references an undefined binding `{}`",
                         attr.location, attr.binding
+                    ))?
+                }
+                if attr.location > max_attributes {
+                    Err(err!(
+                        "the location `{}` is greater than the maximum allowed vertex input attributes `{max_attributes}`",
+                        attr.location,
+                    ))?
+                }
+                if attr.offset > max_offset {
+                    Err(err!(
+                        "the offset `{}` of attribute with location `{}` is greater than the maximum allowed offset `{}`",
+                        attr.offset, attr.location, max_offset,
+                    ))?
+                }
+                if !device
+                    .query_format_features_buffer(attr.format)
+                    .contains(FormatFeatures::VERTEX_BUFFER)
+                {
+                    Err(err!(
+                        "the format `{}` of attribute at location `{}` cannot be used as a vertex attribute format",
+                        attr.format,
+                        attr.location,
                     ))?
                 }
             }
@@ -1638,17 +1690,29 @@ pub mod pipeline_state {
         #[derive(Clone, Copy)]
         pub struct PolygonMode {
             /// The [`PolygonMode`][crate::PolygonMode] value.
+            ///
+            /// # Valid usage
+            /// - if the [`vk_10::fill_mode_non_solid`] feature is not enabled, this **must** be
+            ///  [`Fill`][crate::PolygonMode::Fill].
             #[default(crate::PolygonMode::Fill, "PolygonMode::Fill")]
             pub mode: crate::PolygonMode,
         }
 
         fn check_validity(
             &self,
-            _device: &Device,
+            device: &Device,
             ctx: &mut PipelineStateContext,
         ) -> Result<(), Error> {
             if ctx.inner().is_dynamic_and(|d| !d.is_state_dynamic(Self::KIND)) {
                 Err(state_not_dynamic_err("PolygonMode"))?
+            }
+            if self.mode != crate::PolygonMode::Fill
+                && !device.is_feature_enabled(vk_10::fill_mode_non_solid::NAME)
+            {
+                Err(err!(
+                    "`vk_10::fill_mode_non_solid` is not enabled, but polygon mode is `{:?}`",
+                    self.mode,
+                ))?
             }
             Ok(())
         }

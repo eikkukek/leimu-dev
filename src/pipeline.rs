@@ -98,7 +98,9 @@ macro_rules! make_state {
     (
         $(#[$state_meta:meta])*
         pub struct $name:ident<'a> {$(
-            $field:ident: $state:ident$(<$field_lt:lifetime, $field_static_lt:lifetime>)?,
+            $($field:ident: $state:ident$(<$field_lt:lifetime, $field_static_lt:lifetime>)?)?
+            $([$single_field:ident: $single_field_state:ident => $single_field_name:ident: $single_field_ty:ty])?
+            ,
         )*}
 
         $(#[$owned_meta:meta])*
@@ -107,28 +109,53 @@ macro_rules! make_state {
 
         $(#[$state_meta])*
         pub struct $name<'a> {$(
+            $(
             #[doc = r"Specifies the `"]
             #[doc = stringify!($state)]
             #[doc = r"` state and whether this state is dynamic."]
             pub $field: (pipeline_state::$state $(<$field_lt>)?, bool),
+            )?
+            $(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($bool_state)]
+            #[doc = r"` state and whether this state is dynamic."]
+            pub $single_field: (pipeline_state::$single_field_state, bool),
+            )?
         )*}
 
         impl<'a> $name<'a> {$(
+            $(
             #[doc = r"Specifies the `"]
             #[doc = stringify!($state)]
             #[doc = r"` state."]
             pub fn $field(mut self, state: pipeline_state::$state $(<$field_lt>)?, is_dynamic: bool) -> Self {
                 self.$field = (state, is_dynamic);
                 self
-            }
+            })?
+            $(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($single_field_state)]
+            #[doc = r"` state."]
+            pub fn $single_field(mut self, $single_field_name: $single_field_ty, is_dynamic: bool) -> Self {
+                self.$single_field = (pipeline_state::$single_field_state { $single_field_name }, is_dynamic);
+                self
+            })?
         )*}
 
         $(#[$owned_meta])*
         pub struct $owned {$(
+            $(
             #[doc = r"Specifies the `"]
             #[doc = stringify!($state)]
             #[doc = r"` state."]           
             pub $field: pipeline_state::$state $(<$field_static_lt>)?,
+            )?
+            $(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($single_field_state)]
+            #[doc = r"` state."]           
+            pub $single_field: pipeline_state::$single_field_state,
+            )?
         )*}
 
         impl $owned {
@@ -141,7 +168,12 @@ macro_rules! make_state {
                 alloc: AnyAllocator,
             ) -> Result<Self, mem::iter::FromIteratorInError> {
                 Ok(Self {$(
+                    $(
                     $field: initial.$field.0$(.into_static(alloc.clone())? as pipeline_state::$state<$field_static_lt>)?,
+                    )?
+                    $(
+                    $single_field: initial.$single_field.0,
+                    )?
                 )*})
             }
 
@@ -155,6 +187,7 @@ macro_rules! make_state {
                     .pool()
                     .device();
                 $(
+                    $(
                     if dynamic_states.has_state(pipeline_state::$state::KIND) {
                         unsafe {
                             self.$field.cmd_set_dynamic(
@@ -164,6 +197,18 @@ macro_rules! make_state {
                             )
                         }
                     }
+                    )?
+                    $(
+                    if dynamic_states.has_state(pipeline_state::$single_field_state::KIND) {
+                        unsafe {
+                            self.$single_field.cmd_set_dynamic(
+                                device,
+                                command_buffer,
+                                alloc,
+                            )
+                        }
+                    }
+                    )?
                 )*
             }
         }

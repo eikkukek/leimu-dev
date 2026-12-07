@@ -7,8 +7,9 @@ use tuhka::vk;
 use crate::*;
 
 use sync::Arc;
-use spirv::{op, reflect::{self, ResourceType}};
+use spirv::{op, reflect::{self, ResourceType}, WordExt};
 use mem::{vec32, alloc_vec::Vec32};
+use bitflags::bitflags;
 
 /// Specifies the number of shader resources in a binding.
 ///
@@ -42,6 +43,24 @@ impl From<reflect::ResourceCount> for ShaderResourceCount {
     }
 }
 
+bitflags! {
+
+    /// Specifies usage of image resources in a shader.
+    #[repr(transparent)]
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub struct ShaderImageAttributes: u32 {
+        /// Specifies that the shader images are storage images, which are used for atomic
+        /// operations.
+        const STORAGE_ATOMIC = 0x1;
+        /// Specifies that the shader images are storage images, which are read from without
+        /// specifying the format in the shader.
+        const READ_WITHOUT_FORMAT = 0x2;
+        /// Specifies that the shader images are storage images, which are written to without
+        /// specifying the format in the shader.
+        const WRITE_WITHOUT_FORMAT = 0x4;
+    }
+}
+
 /// A shader resource.
 #[derive(Clone)]
 pub struct ShaderResource {
@@ -65,6 +84,14 @@ pub struct ShaderResource {
     pub count: ShaderResourceCount,
     /// The size of the struct if this resource is a block.
     pub struct_size: Option<reflect::TypeSizeHint>,
+    /// Information about the usage of image resources in the shader, if this resource is an
+    /// image resource.
+    pub image_attributes: ShaderImageAttributes,
+    /// The format of the image, if this resource is an image.
+    ///
+    /// This is [`Format::Undefined`] if the format is not specified or if this resource is not an
+    /// image.
+    pub image_format: Format,
 }
 
 /// A shader push constant range.
@@ -455,11 +482,17 @@ impl ShaderStage {
                 let resource = resource.map_err(ShaderReflectError::ReflectError)?;
                 let mut set = None;
                 let mut binding = None;
+                let mut non_writable = false;
+                let mut non_readable = false;
                 for dec in reflector.decorations(resource.variable_id) {
                     if let op::DecorationOperands::DescriptorSet { descriptor_set } = dec.decoration {
                         set = Some(descriptor_set);
                     } else if let op::DecorationOperands::Binding { binding_point } = dec.decoration {
                         binding = Some(binding_point);
+                    } else if let op::DecorationOperands::NonWritable = dec.decoration {
+                        non_writable = true;
+                    } else if let op::DecorationOperands::NonReadable = dec.decoration {
+                        non_readable = true;
                     }
                 }
                 let name = resource.name
@@ -475,6 +508,78 @@ impl ShaderStage {
                         name,
                     ))
                 };
+                let type_description = reflector
+                    .type_description(resource.base_type_id, resolve_specialization)
+                    .map_err(ShaderReflectError::ReflectError)?;
+                let mut result = reflector
+                    .module()
+                    .get_result(type_description.id)
+                    .unwrap();
+                let mut image_attributes = ShaderImageAttributes::empty();
+                let mut image_format = Format::Undefined;
+                if result.code() == op::Code::TYPE_IMAGE {
+                    result.advance(6);
+                    let sampled = result.read().unwrap();
+                    let format = op::ImageFormat
+                        ::parse_one(&mut result)
+                        .unwrap();
+                    image_format = match format {
+                        op::ImageFormat::UNKNOWN => Format::Undefined,
+                        op::ImageFormat::R8 => Format::R8_Unorm,
+                        op::ImageFormat::R8SNORM => Format::R8_Snorm,
+                        op::ImageFormat::R8UI => Format::R8_Uint,
+                        op::ImageFormat::R8I => Format::R8_Sint,
+                        op::ImageFormat::RG_8 => Format::R8g8_Unorm,
+                        op::ImageFormat::RG_8_SNORM => Format::R8g8_Snorm,
+                        op::ImageFormat::RG_8UI => Format::R8g8_Uint,
+                        op::ImageFormat::RG_8I => Format::R8g8_Sint,
+                        op::ImageFormat::RGBA_8 => Format::R8g8b8a8_Unorm,
+                        op::ImageFormat::RGBA_8_SNORM => Format::R8g8b8a8_Snorm,
+                        op::ImageFormat::RGBA_8UI => Format::R8g8b8a8_Uint,
+                        op::ImageFormat::RGBA_8I => Format::R8g8b8a8_Sint,
+                        op::ImageFormat::RGB_10_A2 => Format::A2b10g10r10_Unorm_Pack32,
+                        op::ImageFormat::RGB_10A_2UI => Format::A2b10g10r10_Uint_Pack32,
+                        op::ImageFormat::R16 => Format::R16_Unorm,
+                        op::ImageFormat::R16SNORM => Format::R16_Snorm,
+                        op::ImageFormat::R16UI => Format::R16_Uint,
+                        op::ImageFormat::R16I => Format::R16_Sint,
+                        op::ImageFormat::R16F => Format::R16_Sfloat,
+                        op::ImageFormat::RG_16 => Format::R16g16_Unorm,
+                        op::ImageFormat::RG_16_SNORM => Format::R16g16_Snorm,
+                        op::ImageFormat::RG_16UI => Format::R16g16_Uint,
+                        op::ImageFormat::RG_16I => Format::R16g16_Sint,
+                        op::ImageFormat::RG_16F => Format::R16g16_Sfloat,
+                        op::ImageFormat::RGBA_16 => Format::R16g16b16a16_Unorm,
+                        op::ImageFormat::RGBA_16_SNORM => Format::R16g16b16a16_Snorm,
+                        op::ImageFormat::RGBA_16UI => Format::R16g16b16a16_Uint,
+                        op::ImageFormat::RGBA_16I => Format::R16g16b16a16_Sint,
+                        op::ImageFormat::RGBA_16F => Format::R16g16b16a16_Sfloat,
+                        op::ImageFormat::R32UI => Format::R32_Uint,
+                        op::ImageFormat::R32I => Format::R32_Sint,
+                        op::ImageFormat::R32F => Format::R32_Sfloat,
+                        op::ImageFormat::RG_32UI => Format::R32g32_Uint,
+                        op::ImageFormat::RG_32I => Format::R32g32_Sint,
+                        op::ImageFormat::RG_32F => Format::R32g32_Sfloat,
+                        op::ImageFormat::RGBA_32UI => Format::R32g32b32a32_Uint,
+                        op::ImageFormat::RGBA_32I => Format::R32g32b32a32_Sint,
+                        op::ImageFormat::RGBA_32F => Format::R32g32b32a32_Sfloat,
+                        op::ImageFormat::R64UI => Format::R64_Uint,
+                        op::ImageFormat::R64I => Format::R64_Sint,
+                        op::ImageFormat::R11F_G11F_B10F => Format::B10g11r11_Ufloat_Pack32,
+                        _ => Format::Undefined
+                    };
+                    if sampled == 2 {
+                        if image_format == Format::Undefined {
+                            image_attributes.set(ShaderImageAttributes::READ_WITHOUT_FORMAT, !non_readable);
+                            image_attributes.set(ShaderImageAttributes::WRITE_WITHOUT_FORMAT, !non_writable);
+                        }
+                        image_attributes.set(ShaderImageAttributes::STORAGE_ATOMIC,
+                            module.atomic_images()
+                                .iter()
+                                .any(|&id| resource.variable_id == id)
+                        );
+                    }
+                }
                 resources.push(ShaderResource {
                     exec_model,
                     set,
@@ -482,16 +587,16 @@ impl ShaderStage {
                     ty: descriptor_type,
                     name,
                     count: resource.count.into(),
-                    struct_size: match reflector
-                        .type_description(resource.base_type_id, resolve_specialization)
-                        .map_err(ShaderReflectError::ReflectError)?
+                    struct_size: match type_description
                         .size_hint
                     {
                         x if matches!(x, reflect::TypeSizeHint::Static(_) | reflect::TypeSizeHint::Struct(_)) => {
                             Some(x)
                         },
                         _ => None,
-                    }
+                    },
+                    image_attributes,
+                    image_format,
                 });
             }
         }

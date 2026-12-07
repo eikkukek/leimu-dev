@@ -2,65 +2,6 @@
 #[doc = "Core Vulkan 1.0 [`features`][Features]."]
 pub mod vk_10 {
     use crate::features::*;
-    #[doc = "Enables [roubst buffer acess][1] guarantees for shader buffer accesses"]
-    #[doc = ""]
-    #[doc = "[1]: https://docs.vulkan.org/spec/latest/chapters/shaders.html#shaders-robust-buffer-access"]
-    pub mod robust_buffer_access {
-        use super::*;
-        #[doc = r" The name of this feature."]
-        pub static NAME: FeatureName<()> = FeatureName::new(stringify!(robust_buffer_access));
-        #[doc = r" Enables this feature and requires for it to be supported."]
-        pub fn require() -> DeviceFeature {
-            feature(
-                |ctx| {
-                    let features = ctx.get_vulkan_10_features();
-                    if features.robust_buffer_access == 0 {
-                        Err(err!(
-                            "`{}` not supported",
-                            stringify!(vk_10::robust_buffer_access),
-                        ))?
-                    }
-                    Ok(())
-                },
-                |ctx| {
-                    ctx.set_vulkan_10_features(|features| features.robust_buffer_access(true));
-                    Some(())
-                },
-                NAME,
-            )
-        }
-        #[doc = r" Tries to enable this feature, but will only warn if it is not supported."]
-        pub fn enable() -> DeviceFeature {
-            use crate::sync::{
-                atomic::{self, AtomicBool},
-                Arc,
-            };
-            let enable = Arc::new(AtomicBool::new(false));
-            let supported_enable = enable.clone();
-            feature(
-                move |ctx| {
-                    let features = ctx.get_vulkan_10_features();
-                    if features.robust_buffer_access == 0 {
-                        log::warn!(
-                            "`{}` not supported",
-                            stringify!(vk_10::robust_buffer_access)
-                        )
-                    } else {
-                        enable.store(true, atomic::Ordering::Release);
-                    }
-                    Ok(())
-                },
-                move |ctx| {
-                    if !supported_enable.load(atomic::Ordering::Acquire) {
-                        return None;
-                    }
-                    ctx.set_vulkan_10_features(|features| features.robust_buffer_access(true));
-                    Some(())
-                },
-                NAME,
-            )
-        }
-    }
     #[doc = "Specifies the full 32-bit range of indices is supported for indexed draw calls when using"]
     #[doc = "a [`IndexType::U32`]"]
     pub mod full_draw_index_uint32 {

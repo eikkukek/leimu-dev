@@ -1,4 +1,3 @@
-use std::alloc::Global;
 use core::{
     slice,
     num::NonZeroU32,
@@ -8,7 +7,7 @@ use tuhka::vk;
 
 use crate::*;
 use sync::Arc;
-use mem::alloc_vec::{FixedVec32, Vec32};
+use mem::alloc_vec::FixedVec32;
 
 super::make_state! {
     /// Specifies the initial state of traditional vertex pipeline and whether each state is
@@ -24,44 +23,44 @@ super::make_state! {
         // vertex input
         vertex_input: VertexInput,
         // input assembly
-        primitive_topology: PrimitiveTopology,
-        primitive_restart_enable: PrimitiveRestartEnable,
+        [primitive_topology: PrimitiveTopology => topology: PrimitiveTopology],
+        [primitive_restart_enable: PrimitiveRestartEnable => enable: bool],
         // rasterization
-        depth_clamp_enable: DepthClampEnable,
-        rasterizer_discard_enable: RasterizerDiscardEnable,
-        polygon_mode: PolygonMode,
-        cull_mode: CullMode,
-        front_face: FrontFace,
-        depth_bias_enable: DepthBiasEnable,
+        [depth_clamp_enable: DepthClampEnable => enable: bool],
+        [rasterizer_discard_enable: RasterizerDiscardEnable => enable: bool],
+        [polygon_mode: PolygonMode => mode: PolygonMode],
+        [cull_mode: CullMode => mode: CullMode],
+        [front_face: FrontFace => front_face: FrontFace],
+        [depth_bias_enable: DepthBiasEnable => enable: bool],
         depth_bias: DepthBias,
-        line_width: LineWidth,
+        [line_width: LineWidth => line_width: f32],
         // line rasterization
-        line_rasterization_mode: LineRasterizationMode,
-        line_stipple_enable: LineStippleEnable,
+        [line_rasterization_mode: LineRasterizationMode => mode: LineRasterizationMode],
+        [line_stipple_enable: LineStippleEnable => enable: bool],
         line_stipple: LineStipple,
         // multisample
-        rasterization_samples: RasterizationSamples,
-        sample_mask: SampleMask,
-        alpha_to_coverage_enable: AlphaToCoverageEnable,
-        alpha_to_one_enable: AlphaToOneEnable,
+        [rasterization_samples: RasterizationSamples => sample_count: SampleCountBit],
+        [sample_mask: SampleMask => mask: Option<[u32; 2]>],
+        [alpha_to_coverage_enable: AlphaToCoverageEnable => enable: bool],
+        [alpha_to_one_enable: AlphaToOneEnable => enable: bool],
         // depth/stencil
-        depth_test_enable: DepthTestEnable,
-        depth_write_enable: DepthWriteEnable,
-        depth_compare_op: DepthCompareOp,
-        stencil_test_enable: StencilTestEnable,
+        [depth_test_enable: DepthTestEnable => enable: bool],
+        [depth_write_enable: DepthWriteEnable => enable: bool],
+        [depth_compare_op: DepthCompareOp => op: CompareOp],
+        [stencil_test_enable: StencilTestEnable => enable: bool],
         stencil_op: StencilOp,
         stencil_compare_mask: StencilCompareMask,
         stencil_write_mask: StencilWriteMask,
         stencil_reference: StencilReference,
-        depth_bounds_test_enable: DepthBoundsTestEnable,
+        [depth_bounds_test_enable: DepthBoundsTestEnable => enable: bool],
         depth_bounds: DepthBounds,
         // color blend
-        logic_op_enable: LogicOpEnable,
-        logic_op: LogicOp,
+        [logic_op_enable: LogicOpEnable => enable: bool],
+        [logic_op: LogicOp => op: LogicOp],
         color_blend_equation: ColorBlendEquation<'a, 'static>,
         color_blend_enable: ColorBlendEnable<'a, 'static>,
         color_write_mask: ColorWriteMask<'a, 'static>,
-        blend_constants: BlendConstants,
+        [blend_constants: BlendConstants => constants: [f32; 4]],
     }
 
     /// Specifies the initial state of traditional vertex pipeline.
@@ -239,6 +238,10 @@ impl VertexPipeline {
             DynamicState::VARIANT_COUNT as u32,
             tmp_alloc,
         ).unwrap();
+        if attributes.vertex_input_binding_stride_dynamic {
+            dynamic_states.push(DynamicState::VertexInputBindingStride);
+            vk_dynamic_states.push(vk::DynamicState::VERTEX_INPUT_BINDING_STRIDE);
+        }
         let initial_state = attributes.initial_state;
         let mut ctx = PipelineStateContext {
             inner: PipelineStateContextInner::Static,
@@ -247,7 +250,6 @@ impl VertexPipeline {
             stippled_lines: initial_state.line_stipple_enable.0.enable,
             vertex_input_variables: vertex.inputs(),
             deny_non_zero_first_instance: false,
-            alloc: &Global,
         };
         macro_rules! check_state {
             ($state:ident => $not_dynamic:block
@@ -418,7 +420,7 @@ impl VertexPipeline {
             depth_stencil_state = depth_stencil_state.depth_test_enable(depth_test_enable.enable);
         });
         check_state!(depth_write_enable => {
-            depth_stencil_state = depth_stencil_state.depth_test_enable(depth_write_enable.enable);
+            depth_stencil_state = depth_stencil_state.depth_write_enable(depth_write_enable.enable);
         });
         check_state!(depth_compare_op => {
             depth_stencil_state.depth_compare_op = depth_compare_op.op.into();

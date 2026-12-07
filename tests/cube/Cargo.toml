@@ -7,4 +7,10 @@ edition = "2024"
 env_logger = "0.11.11"
 cwinit = { path = "../cwinit" }
 
+bytemuck = { version = "1.25.2", features = ["derive"] }
+
 leimu = { path = "../../.", default-features = false, features = ["spirv-tools-installed"] }
+
+glam = { version = "0.34.3", default-features = false, features = ["std", "bytemuck"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+

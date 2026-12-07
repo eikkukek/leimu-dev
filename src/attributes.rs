@@ -322,7 +322,7 @@ impl<T, M> ImageAttributes<T, M> {
     }
 }
 /// Parameters of a newly created [`ImageView`].
-#[derive(Clone, Copy)]
+#[derive(Default, Clone, Copy)]
 pub struct ImageViewAttributes<T> {
     /// The debug tag of the image view.
     pub tag: Option<T>,

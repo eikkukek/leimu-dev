@@ -252,6 +252,12 @@ bitflags! {
 }
 unsafe impl NoUninit for ImageAspects {}
 __bitflags_display!(ImageAspects);
+impl From<ImageAspects> for vk::ImageAspectFlags {
+    #[inline]
+    fn from(value: ImageAspects) -> Self {
+        Self::from_raw(value.bits())
+    }
+}
 bitflags! {
     /// A bitmask of supported alpha composite modes.
     pub struct CompositeAlphaFlags: Flags32 {
@@ -274,7 +280,7 @@ bitflags! {
     }
 }
 bitflags! {
-    /// A bitmask specifying which subgroup operations are supppported in a shader.
+    /// A bitmask specifying which subgroup operations are supported in a shader.
     #[repr(transparent)]
     #[derive(Default, Clone, Copy, Zeroable, ByteEq, ByteHash, Debug)]
     pub struct SubgroupFeatures: Flags32 {
@@ -393,3 +399,53 @@ impl features::FlagSupport<Flags32> for DescriptorIndexingFeatures {
         self.contains(Self::from_bits_retain(rhs))
     }
 }
+bitflags! {
+    /// A bitmask specifying supported descriptor indexing features.
+    #[repr(transparent)]
+    #[derive(Default, Clone, Copy, Zeroable, ByteEq, ByteHash, Debug)]
+    pub struct FormatFeatures: Flags64 {
+        /// Specifies that an [`ImageView`] with this format **can** be sampled from.
+        const SAMPLED_IMAGE = 0x0001;
+        /// Specifies that an [`ImageView`] with this format **can** be used as a storage image.
+        const STORAGE_IMAGE = 0x0002;
+        /// Specifies that an [`ImageView`] with this format **can** be used as a storage image that
+        /// supports atomic operations.
+        const STORAGE_IMAGE_ATOMIC = 0x0004;
+        /// Specifies that this format **can** be used as vertex input attribute format.
+        const VERTEX_BUFFER = 0x0040;
+        /// Specifies that an [`ImageView`] with this format **can** be used as a color attachment.
+        const COLOR_ATTACHMENT = 0x0080;
+        /// Specifies that an [`ImageView`] with this format **can** be used as a color attachment
+        /// that supports blending.
+        const COLOR_ATTACHMENT_BLEND = 0x0100;
+        /// Specifies that an [`ImageView`] with this format **can** be used as a depth/stencil
+        /// attachment.
+        const DEPTH_STENCIL_ATTACHMENT = 0x0200;
+        /// Specifies that an [`Image`] with this format **can** be used as the source of an
+        /// image blit
+        const BLIT_SRC = 0x0400;
+        /// Specifies that an [`Image`] with this format **can** be used as the destination of an
+        /// image blit
+        const BLIT_DST = 0x0800;
+        /// Specifies that an [`ImageView`] with this format **can** be sampled from with
+        /// [`SamplerFilter::Linear`].
+        const SAMPLED_LINEAR = 0x1000;
+        /// Specifies that an [`Image`] with this format **can** be used as the source of transfer
+        /// operations.
+        const TRANSFER_SRC = 0x4000;
+        /// Specifies that an [`Image`] with this format **can** be used as the destination of transfer
+        /// operations.
+        const TRANSFER_DST = 0x8000;
+        /// Specifies that an [`ImageView`] with this format **can** be used as storage images that
+        /// are read from without specifying format.
+        const STORAGE_READ_WITHOUT_FORMAT = 0x8000_0000;
+        /// Specifies that an [`ImageView`] with this format **can** be used as storage images that
+        /// are written to without specifying format.
+        const STORAGE_WRITE_WITHOUT_FORMAT = 0x0001_0000_0000;
+        /// Specifies that an [`ImageView`] with this format **can** be used for depth comparisons
+        /// in `OpImage*Deref*` SPIR-V instructions.
+        const SAMPLED_IMAGE_DEPTH_COMPARISON = 0x0002_0000_0000;
+    }
+}
+unsafe impl NoUninit for FormatFeatures {}
+__bitflags_display!(FormatFeatures);

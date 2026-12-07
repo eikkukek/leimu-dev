@@ -67,6 +67,8 @@ bitflags! {
 }
 
 /// Specifies the extent of an [`Image`].
+///
+/// The default value is `1` for each dimension.
 #[repr(C)]
 #[derive(Clone, Copy, NoUninit, ByteEq, ByteHash, AnyBitPattern, Debug)]
 pub struct ImageExtent {
@@ -87,6 +89,12 @@ impl Default for ImageExtent {
 }
 
 impl ImageExtent {
+
+    /// Creates an extent from `width`, `height` and `depth`.
+    #[inline]
+    pub fn new(width: u32, height: u32, depth: u32) -> Self {
+        Self { width, height, depth }
+    }
 
     /// Copies self and sets the width.
     #[must_use]

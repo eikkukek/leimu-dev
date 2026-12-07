@@ -8,6 +8,7 @@ use tuhka::vk;
 use crate::*;
 use super::ResourceStateCache;
 use mem::alloc_vec::FixedVec32;
+use super::FrameAlloc;
 
 /// Specifies an area a [render pass] covers.
 ///
@@ -308,6 +309,7 @@ impl<'view> ColorAttachment<'view> {
         &self,
         state_cache: &mut ResourceStateCache,
         queue_family_index: u32,
+        tmp_alloc: &FrameAlloc,
     ) -> (vk::RenderingAttachmentInfo<'static>, u32, u32, u32) {
         unsafe {
             state_cache.insert_image(
@@ -319,7 +321,8 @@ impl<'view> ColorAttachment<'view> {
                     layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                     queue_family_index,
                 },
-                self.image_view.subresource_range()
+                self.image_view.subresource_range(),
+                tmp_alloc,
             );
         }
         let mut attachment = vk::RenderingAttachmentInfo {
@@ -346,6 +349,7 @@ impl<'view> ColorAttachment<'view> {
                         queue_family_index,
                     },
                     image_view.subresource_range(),
+                    tmp_alloc,
                 );
             }
             attachment.resolve_mode = (*resolve_mode).into();
@@ -773,6 +777,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
         &self,
         state_cache: &mut ResourceStateCache,
         queue_family_index: u32,
+        tmp_alloc: &FrameAlloc,
     ) -> (
         Option<vk::RenderingAttachmentInfo<'static>>,
         Option<vk::RenderingAttachmentInfo<'static>>,
@@ -793,6 +798,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                             queue_family_index,
                         },
                         image_view.subresource_range(),
+                        tmp_alloc,
                     );
                 }
                 let mut attachment = vk::RenderingAttachmentInfo {
@@ -819,6 +825,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                                 queue_family_index,
                             },
                             image_view.subresource_range(),
+                            tmp_alloc,
                         );
                     }
                     attachment.resolve_image_layout = layout;
@@ -847,6 +854,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                             queue_family_index,
                         },
                         image_view.subresource_range(),
+                        tmp_alloc,
                     );
                 }
                 let mut attachment = vk::RenderingAttachmentInfo {
@@ -873,6 +881,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                                 queue_family_index,
                             },
                             image_view.subresource_range(),
+                            tmp_alloc,
                         );
                     }
                     attachment.resolve_image_layout = layout;
@@ -909,6 +918,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                             queue_family_index,
                         },
                         image_view.subresource_range(),
+                        tmp_alloc,
                     );
                 }
                 let ImageExtent { mut width, mut height, .. } = image_view.image().extent();
@@ -925,6 +935,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                                 queue_family_index,
                             },
                             image_view.subresource_range(),
+                            tmp_alloc,
                         );
                     }
                     depth_attachment.resolve_mode = (*depth_mode).into();
@@ -997,6 +1008,8 @@ enum BoundPipeline<'a> {
         pipeline: &'a VertexPipeline,
         ctx: PipelineStateContext<'a>,
         descriptor_status: FixedVec32<DescriptorSetStatus<'a>, &'a dyn Allocator>,
+        bound_vertex_buffers: bool,
+        bound_index_buffer: bool,
     },
 }
 
@@ -1016,7 +1029,6 @@ impl<'a> BoundPipeline<'a> {
             vertex_input_variables: pipeline.vertex_input_variables(),
             deny_non_zero_first_instance: pipeline
                 .initial_deny_non_zero_first_instance(),
-            alloc,
         };
         let layout = pipeline.layout();
         let mut descriptor_status = FixedVec32::with_capacity_in(
@@ -1035,7 +1047,7 @@ impl<'a> BoundPipeline<'a> {
                 .iter()
                 .filter_map(|r| (r.set == set).then_some(DescriptorBindingStatus {
                     binding: r.binding,
-                    is_bound: false
+                    is_bound: false,
                 }))
             );
             descriptor_status.push(DescriptorSetStatus {
@@ -1046,6 +1058,8 @@ impl<'a> BoundPipeline<'a> {
             pipeline,
             ctx,
             descriptor_status,
+            bound_vertex_buffers: false,
+            bound_index_buffer: false,
         }
     }
 
@@ -1080,6 +1094,7 @@ pub struct ActiveRenderPass<'a, 'b, 'buffer> {
     recorder: &'a mut CommandBufferRecorder<'buffer>,
     bound_pipeline: BoundPipeline<'b>,
     render_area: RenderArea,
+    binding_strides: FixedVec32<(u32, u32), &'b dyn Allocator>,
 }
 
 impl<'buffer> CommandBufferRecorder<'buffer> {
@@ -1190,7 +1205,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
             },
         };
         let (depth_attachment, stencil_attachment, width, height, layers) = attributes.depth_stencil_attachment
-            .to_attachments(&mut state_cache, queue_family_index);
+            .to_attachments(&mut state_cache, queue_family_index, &self.command_buffer.tmp_alloc);
         if max_x > width {
             Err(err!(
                 "`offset_x + width` of `render_area` is greater than depth/stencil attachment width",
@@ -1219,7 +1234,11 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
                     "color attachment at index `{i}` has a different sample count from other attachments",
                 ))?
             }
-            let (att, width, height, layers) = attachment.as_attachment(&mut state_cache, queue_family_index);
+            let (att, width, height, layers) = attachment.as_attachment(
+                &mut state_cache,
+                queue_family_index,
+                &self.command_buffer.tmp_alloc,
+            );
             if max_x > width {
                 Err(err!(
                     "`offset_x + width` of `render_area` is greater than color attachment width at index `{i}`",
@@ -1278,8 +1297,54 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
             recorder: self,
             bound_pipeline: BoundPipeline::None,
             render_area: attributes.render_area,
+            binding_strides: FixedVec32::new_in(alloc),
         })
     }
+}
+
+/// Specifies a vertex buffer binding.
+#[derive(Clone, Copy)]
+pub struct VertexBufferBinding<'a> {
+    /// The binding number in the pipeline.
+    ///
+    /// # Valid usage
+    /// - There **must** exist a binding with this binding number in [`pipeline_state::VertexInput`].
+    pub binding: u32,
+    /// The source buffer where the vertex attributes are pulled from.
+    pub buffer: &'a Buffer,
+    /// The offset into the beginning of the vertex attributes in [`buffer`].
+    ///
+    /// # Valid usage
+    /// - This **must** be less than the size of [`buffer`].
+    ///
+    /// [`buffer`]: Self::buffer
+    pub offset: DeviceSize,
+    /// The range of buffer data from which the vertex attributes are pulled from.
+    ///
+    /// A `None` value specifies a range from [`offset`] to the end of [`buffer`].
+    ///
+    /// # Valid usage
+    /// If this is `Some`:
+    ///     - it + [`offset`] **must** be less than or equal to the size of [`buffer`].
+    ///
+    /// [`buffer`]: Self::buffer
+    /// [`offset`]: Self::offset
+    pub size: Option<NonZeroDeviceSize>,
+    /// An optional stride specfying how many bytes there are between consecutive ranges of vertex
+    /// buffer attributes.
+    ///
+    /// If this is `None` and the pipeline was created with [`vertex_input_binding_stride_dynamic`]
+    /// set to `true`, the stride is pulled from the initial state of the pipeline.
+    ///
+    /// # Valid usage
+    /// - If this is `Some`:
+    ///     - the pipeline **must** have been created with [`vertex_input_binding_stride_dynamic`]
+    ///       set to `true`, and
+    ///     - it **must** be less than [`max_vertex_input_binding_stride`].
+    ///
+    /// [`max_vertex_input_binding_stride`]: GpuLimits::max_vertex_input_binding_stride
+    /// [`vertex_input_binding_stride_dynamic`]: VertexPipelineAttributes::vertex_input_binding_stride_dynamic
+    pub stride: Option<NonZeroDeviceSize>,
 }
 
 impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
@@ -1437,6 +1502,14 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
                     }]
                 );
         }
+        self.binding_strides = pipeline
+            .initial_state()
+            .vertex_input
+            .bindings
+            .iter()
+            .map(|b| (b.binding, b.stride))
+            .collect_in(*self.color_attachments.allocator())
+            .unwrap();
         self.recorder.command_buffer.bound_vertex_pipelines.push(pipeline.clone());
         self.bound_pipeline = BoundPipeline::vertex(pipeline, alloc);
         Ok(())
@@ -1452,13 +1525,22 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
     /// Binds an index buffer.
     ///
     /// # Valid usage
-    /// - `offset`
+    /// - There **must** be a currently bound pipeline and the pipeline **must** be a
+    ///   [`VertexPipeline`].
+    /// - `offset` **must** be less than the size of `buffer`.
+    /// - If `index_type` is [`IndexType::U8`], the [`vk_14::index_type_uint8`] feature **must** be
+    ///   enabled.
     pub fn bind_index_buffer(
         &mut self,
         buffer: &Buffer,
         offset: DeviceSize,
         index_type: IndexType,
     ) -> Result<(), Error> {
+        if !matches!(self.bound_pipeline, BoundPipeline::Vertex { .. }) {
+            Err(err!(
+                ""
+            ))?
+        }
         if offset >= buffer.size() {
             Err(err!(
                 "`offset` `{offset}` is not less than the buffer size `{}`",
@@ -1519,16 +1601,200 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
                     access: vk::AccessFlags2::INDEX_READ,
                 }
             );
+        let BoundPipeline::Vertex { bound_index_buffer, .. } = &mut self.bound_pipeline else {
+            unsafe { core::hint::unreachable_unchecked() }
+        };
+        *bound_index_buffer = true;
         Ok(())
+    }
+
+    /// Binds a vertex buffer to the command buffer.
+    ///
+    /// # Valid usage
+    /// - A [`VertexPipeline`] **must** be currently bound.
+    /// - Each binding number specified in the current [`VertexInput`] pipeline state **must** be
+    ///   included in `bindings`.
+    ///
+    /// [`VertexInput`]: pipeline_state::VertexInput
+    pub fn bind_vertex_buffers(
+        &mut self,
+        bindings: &[VertexBufferBinding],
+    ) -> Result<(), Error> {
+        let device = self
+            .recorder
+            .command_buffer
+            .device().clone();
+        device
+            .use_tmp_arena(|alloc| {
+                if !matches!(self.bound_pipeline, BoundPipeline::Vertex { .. }) {
+                    Err(err!(
+                        "vertex pipeline not bound"
+                    ))?
+                }
+                let queue_family_index = self
+                    .command_buffer()
+                    .pool()
+                    .queue()
+                    .family_index();
+                if bindings.len() != self.binding_strides.len() as usize {
+                    Err(err!(
+                        "missing bindings in `bindings`: `bindings.len()` is `{}`, but `VertexInput` state binding count is `{}`",
+                        bindings.len(),
+                        self.binding_strides.len(),
+                    ))?
+                }
+                let mut bindings: FixedVec32<_, _> = bindings
+                    .iter()
+                    .copied()
+                    .collect_in(alloc)
+                    .unwrap();
+                bindings.sort_by_key(|b| b.binding);
+                let mut iter = bindings
+                    .iter()
+                    .peekable();
+                while iter.len() != 0 {
+                    let remaining = iter.len() as u32;
+                    let mut handles = FixedVec32::with_capacity_in(
+                        remaining,
+                        alloc,
+                    ).unwrap();
+                    let mut offsets = FixedVec32::with_capacity_in(
+                        remaining,
+                        alloc,
+                    ).unwrap();
+                    let mut sizes = FixedVec32::with_capacity_in(
+                        remaining,
+                        alloc,
+                    ).unwrap();
+                    let mut strides =
+                        unsafe {
+                            self.bound_pipeline
+                            .ctx_mut().unwrap_unchecked()
+                        }.inner
+                        .is_dynamic_and(|d| d
+                            .is_state_dynamic(DynamicState::VertexInputBindingStride)
+                        ).then(|| FixedVec32::with_capacity_in(
+                            remaining,
+                            alloc
+                        ).unwrap());
+                    let mut push_binding = |binding: VertexBufferBinding| -> Result<(), Error> {
+                        let stride = self.binding_strides
+                            .iter()
+                            .copied()
+                            .find_map(|(b, stride)| (b == binding.binding).then_some(stride as DeviceSize))
+                            .ok_or_else(|| err!(
+                                "unknown binding number `{}`", binding.binding,
+                            ))?;
+                        if !binding.buffer
+                            .usage()
+                            .contains(BufferUsages::VERTEX_BUFFER)
+                        {
+                            Err(err!(
+                                "the `buffer` of the binding `{}` doesn't have the `VERTEX_BUFFER` usage",
+                                binding.binding,
+                            ))?
+                        }
+                        let buf_size = binding.buffer.size();
+                        if binding.offset >= buf_size {
+                            Err(err!(
+                                "the `offset` `{}` of binding `{}` is not less than the size of the buffer `{}`",
+                                binding.offset, binding.binding, buf_size,
+                            ))?
+                        }
+                        let size =
+                            if let Some(size) = binding.size {
+                                if binding.offset + size.get() > buf_size {
+                                    Err(err!(
+                                        "the `offset` `{}` + `size` `{}` of binding `{}` is grater than the {} {}",
+                                        binding.offset, size, binding.binding, "size of the buffer", buf_size,
+                                    ))?
+                                }
+                                size.get()
+                            } else {
+                                binding.buffer.size() - binding.offset
+                            };
+                        if let Some(stride) = binding.stride {
+                            if let Some(strides) = &mut strides {
+                                strides.push(stride.get());
+                            } else {
+                                Err(err!(
+                                    "a `stride` is specified for binding at index `{}`, but the pipeline was not created with {}",
+                                    binding.binding,
+                                    "the `VertexInputBindingStride` dynamic state",
+                                ))?
+                            }
+                        } else if let Some(strides) = &mut strides {
+                            strides.push(stride);
+                        }
+                        handles.push(binding.buffer.handle());
+                        offsets.push(binding.offset);
+                        sizes.push(size);
+                        unsafe { self.recorder
+                            .command_buffer
+                            .state_cache
+                            .as_mut()
+                            .unwrap_unchecked()
+                        }.insert_buffer(
+                            binding.buffer.clone(),
+                            BufferState {
+                                queue_family_index,
+                                stage: vk::PipelineStageFlags2::VERTEX_ATTRIBUTE_INPUT,
+                                access: vk::AccessFlags2::VERTEX_ATTRIBUTE_READ,
+                            }
+                        );
+                        Ok(())
+                    };
+                    let first = iter.next().unwrap();
+                    let mut prev = first;
+                    while let Some(peek) = iter.peek()
+                        && peek.binding == first.binding + 1
+                    {
+                        push_binding(*prev)?;
+                        prev = iter.next().unwrap();
+                    }
+                    push_binding(*prev)?;
+                    unsafe {
+                        device
+                            .functions()
+                            .cmd_bind_vertex_buffers2(
+                                self.recorder.command_buffer.handle(),
+                                first.binding,
+                                &handles,
+                                &offsets,
+                                Some(&sizes),
+                                strides.as_deref()
+                            );
+                    }
+                }
+                let BoundPipeline::Vertex { bound_vertex_buffers, .. } = &mut self.bound_pipeline else {
+                    unsafe { core::hint::unreachable_unchecked() }
+                };
+                *bound_vertex_buffers = true;
+                Ok(())
+            })
     }
 
     /// Issues a draw call.
     ///
-    /// # Valid usage
-    /// - A pipeline **must** have been bound with [`bind_vertex_pipeline`].
-    /// - All bindings in all sets of the current [`PipelineLayout`] **must** have been bound.
+    /// # Parameters
+    /// - `vertex_count`: how many vertices to draw.
+    /// - `instance_count`: how many instances to draw.
+    /// - `first_vertex`: the index of the first vertex to draw.
+    /// - `first_instance`: the instance ID of the first instance to draw.
     ///
+    /// # Valid usage
+    /// - Vertex buffers **must** have been bound with [`bind_vertex_buffers`].
+    /// - A vertex pipeline **must** have been bound with [`bind_vertex_pipeline`].
+    /// - All bindings in all sets of the current [`PipelineLayout`] **must** have been bound.
+    /// - If any vertex attribute instance rate divisor in the current [`VertexInput`] pipeline
+    ///   state is not `1` and [`supports_non_zero_first_instance`] is `false`, `first_instance`
+    ///   **must** be zero.
+    ///
+    /// [`bind_vertex_buffers`]: Self::bind_vertex_buffers
     /// [`bind_vertex_pipeline`]: Self::bind_vertex_pipeline
+    /// [`VertexInput`]: pipeline_state::VertexInput
+    /// [`supports_non_zero_first_instance`]:
+    /// vk_14::vertex_attribute_instance_rate_divisor::Properties::supports_non_zero_first_instance
     pub fn draw(
         &self,
         vertex_count: u32,
@@ -1536,11 +1802,18 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
         first_vertex: u32,
         first_instance: u32,
     ) -> Result<(), Error> {
-        let (ctx, status) = self.bound_pipeline
-            .ctx_and_desc_status()
-            .ok_or_else(|| err!(
-                "attempting to `draw` without a pipeline bound"
-            ))?;
+        let BoundPipeline::Vertex { ctx, descriptor_status, bound_vertex_buffers, .. }
+            = &self.bound_pipeline
+        else {
+            Err(err!(
+                "vertex pipeline not bound"
+            ))?
+        };
+        if !*bound_vertex_buffers {
+            Err(err!(
+                "attempting to `draw` without binding vertex buffers"
+            ))?
+        }
         if ctx.deny_non_zero_first_instance
             && first_instance != 0
         {
@@ -1548,7 +1821,7 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
                 "non-zero first instance is not allowed, but `first_instance` is `{first_instance}`",
             ))?
         }
-        if let Some((set_index, binding)) = status.iter()
+        if let Some((set_index, binding)) = descriptor_status.iter()
             .enumerate_u32()
             .find_map(|(set_index, status)| status
                 .iter()
@@ -1575,6 +1848,95 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
                     instance_count, 
                     first_vertex,
                     first_instance,
+                );
+        }
+        Ok(())
+    }
+
+    /// Issues an indexed draw call.
+    /// 
+    /// # Parameters
+    /// - `index_count`: how many vertices to draw.
+    /// - `instance_count`: how many instances to draw.
+    /// - `first_vertex`: the base index within the index buffer.
+    /// - `vertex_offset`: the value added to the vertex index before indexing into vertex buffers.
+    /// - `first_instance`: the instance ID of the first instance to draw.
+    ///
+    /// # Valid usage
+    /// - Vertex buffers **must** have been bound with [`bind_vertex_buffers`].
+    /// - An index buffer **must** have been bound with [`bind_index_buffer`].
+    /// - A vertex pipeline **must** have been bound with [`bind_vertex_pipeline`].
+    /// - All bindings in all sets of the current [`PipelineLayout`] **must** have been bound.
+    /// - If any vertex attribute instance rate divisor in the current [`VertexInput`] pipeline
+    ///   state is not `1` and [`supports_non_zero_first_instance`] is `false`, `first_instance`
+    ///   **must** be zero.
+    ///
+    /// [`bind_vertex_buffers`]: Self::bind_vertex_buffers
+    /// [`bind_index_buffer`]: Self::bind_index_buffer
+    /// [`bind_vertex_pipeline`]: Self::bind_vertex_pipeline
+    /// [`VertexInput`]: pipeline_state::VertexInput
+    /// [`supports_non_zero_first_instance`]:
+    /// vk_14::vertex_attribute_instance_rate_divisor::Properties::supports_non_zero_first_instance
+    pub fn draw_indexed(
+        &self,
+        index_count: u32,
+        instance_count: u32,
+        first_index: u32,
+        vertex_offset: i32,
+        first_instance: u32,
+    ) -> Result<(), Error> {
+        let BoundPipeline::Vertex { ctx, descriptor_status, bound_vertex_buffers, bound_index_buffer, .. }
+            = &self.bound_pipeline
+        else {
+            Err(err!(
+                "vertex pipeline not bound"
+            ))?
+        };
+        if !*bound_vertex_buffers {
+            Err(err!(
+                "attempting to `draw_indexed` without binding vertex buffers"
+            ))?
+        }
+        if !*bound_index_buffer {
+            Err(err!(
+                "attempting to `draw_indexed` without binding an index buffer"
+            ))?
+        }
+        if ctx.deny_non_zero_first_instance
+            && first_instance != 0
+        {
+            Err(err!(
+                "non-zero first instance is not allowed, but `first_instance` is `{first_instance}`",
+            ))?
+        }
+        if let Some((set_index, binding)) = descriptor_status.iter()
+            .enumerate_u32()
+            .find_map(|(set_index, status)| status
+                .iter()
+                .find_map(|s| (!s.is_bound).then_some((set_index, s.binding))
+            ))
+        {
+            Err(err!(
+                "no resource bound in binding `{}` in set `{}`",
+                binding, set_index,
+            ))?
+        }
+        let command_buffer = self.recorder
+            .command_buffer
+            .handle();
+        let device = self
+            .recorder
+            .command_buffer
+            .device();
+        unsafe {
+            device.functions()
+                .cmd_draw_indexed(
+                    command_buffer,
+                    index_count,
+                    instance_count,
+                    first_index,
+                    vertex_offset,
+                    first_instance
                 );
         }
         Ok(())

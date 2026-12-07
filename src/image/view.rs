@@ -154,38 +154,57 @@ impl ImageView
             }
             view_format = f;
         }
-        if image.samples() != SampleCountBit::X1 &&
-            !matches!(attributes.dimensions, ImageViewDim::Dim2 | ImageViewDim::Dim2Array)
-        {
-            Err(err!(
-                "the samples of `image` is not `X1` and `attributes.dimensions` is not `Dim2` or `Dim2Array`",
-            ))?
-        }
         let view_compatibility = image.view_compatibility();
         let image_dim = image.dimensions();
-        let view_dim = attributes.dimensions;
+        let mut view_dim = attributes.dimensions;
         match image_dim {
             ImageDim::Dim1 => {
-                if !matches!(view_dim, ImageViewDim::Dim2 | ImageViewDim::Dim1Array) {
+                if view_dim == ImageViewDim::Auto {
+                    if image.array_layers() == 1 {
+                        view_dim = ImageViewDim::Dim1;
+                    } else {
+                        view_dim = ImageViewDim::Dim1Array;
+                    }
+                } else if !matches!(view_dim, ImageViewDim::Dim2 | ImageViewDim::Dim1Array) {
                     Err(err!(
                         "image's dimensions is `Dim1`, but image view's dimensions is not `Dim1` or `Dim1Array`",
                     ))?
                 }
             },
             ImageDim::Dim2 => {
-                if !matches!(view_dim, ImageViewDim::Dim2 | ImageViewDim::Dim2Array | ImageViewDim::Cube | ImageViewDim::CubeArray) {
+                if view_dim == ImageViewDim::Auto {
+                    if image.array_layers() == 1 {
+                        view_dim = ImageViewDim::Dim2;
+                    } else {
+                        view_dim = ImageViewDim::Dim2Array;
+                    }
+                } else if !matches!(view_dim,
+                    ImageViewDim::Dim2
+                    | ImageViewDim::Dim2Array
+                    | ImageViewDim::Cube
+                    | ImageViewDim::CubeArray
+                ) {
                     Err(err!(
                         "image's dimensions is `Dim2`, but image view's dimensions is not `Dim2`, `Dim2Array`, `Cube` or `CubeArray`",
                     ))?
                 }
             },
             ImageDim::Dim3 => {
-                if !matches!(view_dim, ImageViewDim::Dim3 | ImageViewDim::Dim2 | ImageViewDim::Dim2Array) {
+                if view_dim == ImageViewDim::Auto {
+                    view_dim = ImageViewDim::Dim3;
+                } else if !matches!(view_dim, ImageViewDim::Dim3 | ImageViewDim::Dim2 | ImageViewDim::Dim2Array) {
                     Err(err!(
                         "image's dimensions is `Dim3`, but image view's dimensions is not `Dim3`, `Dim2` or `Dim2Array`",
                     ))?
                 }
             },
+        }
+        if image.samples() != SampleCountBit::X1 &&
+            !matches!(view_dim, ImageViewDim::Dim2 | ImageViewDim::Dim2Array)
+        {
+            Err(err!(
+                "the samples of `image` is not `X1` and `attributes.dimensions` is not `Dim2` or `Dim2Array`",
+            ))?
         }
         let image_aspects = image.aspects();
         let mut view_aspects = image_aspects;
@@ -273,7 +292,7 @@ impl ImageView
                 },
                 ImageViewDim::Dim1Array |
                 ImageViewDim::Dim2Array => {},
-                ImageViewDim::Dim3 => unreachable!(),
+                ImageViewDim::Dim3 | ImageViewDim::Auto => unreachable!(),
             }
             if view_compatibility.contains(ImageViewCompatibility::REINTERPRET_TEXEL_BLOCKS)
                 && !view_format.is_compressed()
@@ -377,7 +396,7 @@ impl ImageView
         };
         let create_info = vk::ImageViewCreateInfo::default()
             .image(image.handle())
-            .view_type(view_dim.into())
+            .view_type(vk::ImageViewType::from_raw(view_dim as i32))
             .format(view_format.into())
             .components(attributes.component_mapping.into())
             .subresource_range(vk_subresource_range);

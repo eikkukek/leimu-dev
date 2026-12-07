@@ -11,8 +11,8 @@ use sync::MutexGuard;
 pub(crate) struct ImageState {
     pub stage: vk::PipelineStageFlags2,
     pub access: vk::AccessFlags2,
-    pub layout: vk::ImageLayout,
     pub queue_family_index: u32,
+    pub layout: vk::ImageLayout,
 }
 
 #[inline]

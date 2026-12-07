@@ -24,7 +24,32 @@ pub use functions::*;
 
 /// Core Vulkan 1.0 [`features`][Features].
 pub mod vk_10 {
-    pub use super::generated::vk_10::*;
+
+    use super::*;
+
+    pub use generated::vk_10::*;
+
+    pub(crate) fn robust_buffer_access() -> DeviceFeature {
+        static NAME: FeatureName<()> = FeatureName::new("robust_buffer_access");
+        feature(
+            |ctx| {
+                let features = ctx.get_vulkan_10_features();
+                if features.robust_buffer_access == 0 {
+                    Err(err!(
+                        "missing required feature `vk_10::robust_buffer_access"
+                    ))?
+                }
+                Ok(())
+            },
+            |ctx| {
+                ctx.set_vulkan_10_features(|features|
+                    features.robust_buffer_access(true)
+                );
+                Some(())
+            },
+            NAME
+        ).builtin()
+    }
 }
 
 /// Core Vulkan 1.1 [`features`][Features].
@@ -315,6 +340,23 @@ pub mod vk_13 {
             NAME
         ).builtin()
     }
+
+    pub(crate) fn format_feature_flags2() -> DeviceFeature {
+        use tuhka::khr;
+        static NAME: FeatureName<()> = FeatureName::new("format_feature_flags2");
+        feature(
+            |ctx| {
+                if ctx.api_version() < VULKAN_API_VERSION_1_3 {
+                    ctx.add_required_extension(khr::format_feature_flags2::NAME)?;
+                }
+                Ok(())
+            },
+            |_| {
+                Some(())
+            },
+            NAME
+        ).builtin()
+    }
 }
 
 /// Core Vulkan 1.4 [`features`][Features].
@@ -358,6 +400,7 @@ pub use generated::vk_ext;
 #[inline]
 pub(crate) fn core_features() -> impl IntoIterator<Item = DeviceFeature> {
     [
+        vk_10::robust_buffer_access(),
         vk_12::timeline_semaphore(),
         vk_12::separate_depth_stencil_layouts(),
         vk_13::synchronization2(),
@@ -366,6 +409,7 @@ pub(crate) fn core_features() -> impl IntoIterator<Item = DeviceFeature> {
         vk_13::extended_dynamic_state(),
         vk_13::maintenance4::new(),
         vk_13::pipeline_creation_cache_control(),
+        vk_13::format_feature_flags2(),
         vk_14::line_rasterization_required()
     ]
 }

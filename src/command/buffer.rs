@@ -8,12 +8,14 @@ use tuhka::vk;
 
 use crate::*;
 
-use mem::alloc_vec::FixedVec32;
+use sync::Arc;
 
-use smallvec::{SmallVec, smallvec};
+use mem::arena::Arena;
+use mem::conditional::True;
+use mem::alloc_vec::{FixedVec32, DynVec32};
 
 struct ImageRangeStates {
-    states: SmallVec<[(ImageState, vk::ImageSubresourceRange); 4]>,
+    states: DynVec32<(ImageState, vk::ImageSubresourceRange), Arc<Arena<True>>>,
 }
 
 #[derive(Default)]
@@ -35,13 +37,16 @@ impl ResourceStateCache {
         image: Image,
         state: ImageState,
         range: vk::ImageSubresourceRange,
+        alloc: &Arc<Arena<True>>
     ) {
         self.images
             .entry(image)
             .and_modify(|ranges| {
                 ranges.states.push((state, range));
             }).or_insert_with(|| {
-                ImageRangeStates { states: smallvec![(state, range)] }
+                let mut s = ImageRangeStates { states: DynVec32::with_capacity_in(4, alloc.clone()).unwrap() };
+                s.states.push((state, range));
+                s
             });
     }
 
@@ -125,6 +130,7 @@ pub struct CommandBuffer {
     pub(super) is_executable: bool,
     pub(super) bound_vertex_pipelines: Vec<VertexPipeline>,
     pub(super) descriptor_sets: Vec<DescriptorSet>,
+    pub(super) tmp_alloc: FrameAlloc,
     is_polled: bool,
 }
 
@@ -164,6 +170,9 @@ impl CommandBuffer {
             state_cache: Some(default()),
             bound_vertex_pipelines: vec![],
             descriptor_sets: vec![],
+            tmp_alloc: Arena::with_fallback(1 << 18)
+                .unwrap()
+                .arced(),
         }
     }
 
@@ -189,7 +198,7 @@ impl CommandBuffer {
     }
 
     #[inline]
-    pub fn exchange_binary_semaphore(&mut self) -> Option<vk::Semaphore> {
+    pub(crate) fn exchange_binary_semaphore(&mut self) -> Option<vk::Semaphore> {
         let old = self.binary_semaphore.take();
         let handle = self.pool().device().use_allocation_callbacks(|cb| unsafe { self.pool()
             .device()
@@ -275,6 +284,7 @@ impl CommandBuffer {
                 .reset();
             self.bound_vertex_pipelines.clear();
             self.descriptor_sets.clear();
+            self.tmp_alloc.clear();
             Ok(true)
         }
     }
@@ -322,6 +332,7 @@ impl CommandBuffer {
         }
         self.is_polled = true;
         let device = self.pool.device();
+        let queue_family_index = self.pool().queue().family_index();
         let cache = self.state_cache.as_mut().unwrap();
         unsafe {
             device
@@ -342,6 +353,31 @@ impl CommandBuffer {
                         .expect("`vkEndCommandBuffer` failed");
                 }
             );
+            for set in &self.descriptor_sets {
+                for buffer in set.buffers() {
+                    cache.insert_buffer(
+                        buffer.buffer.clone(),
+                        BufferState {
+                            queue_family_index,
+                            stage: buffer.stage,
+                            access: buffer.access
+                        },
+                    );
+                }
+                for image in set.images() {
+                    cache.insert_image(
+                        image.view.image().clone(),
+                        ImageState {
+                            queue_family_index,
+                            stage: image.stage,
+                            access: image.access,
+                            layout: image.layout,
+                        },
+                        image.view.subresource_range(),
+                        &self.tmp_alloc,
+                    );
+                }
+            }
             let mut signal_semaphores = cache.pipeline_barriers(
                 poll_id,
                 self.primary,
@@ -433,3 +469,5 @@ impl Drop for CommandBuffer {
         }
     }
 }
+
+pub(super) type FrameAlloc = Arc<Arena<True>>;

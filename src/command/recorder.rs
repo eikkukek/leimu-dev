@@ -40,6 +40,7 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
                 image_view.image().clone(),
                 state,
                 image_view.subresource_range(),
+                &self.command_buffer.tmp_alloc,
             );
         }
         self.command_buffer.state_cache = Some(state_cache);

@@ -8,7 +8,7 @@ log = "0.4.35"
 static_assertions = "1.1.0"
 
 tuhka = { version = "0.1.14", features = ["window", "bytemuck"] }
-leimu-spirv = "0.7.2"
+leimu-spirv = "0.7.3"
 spirv-tools = { version = "0.13.0", default-features = false }
 
 raw-window-handle = "0.6.2"
@@ -22,7 +22,7 @@ smallvec = "1.16.5"
 arrayvec = "0.7.8"
 ahash = "0.8.12"
 indexmap = "2.14.2"
-leimu-mem = "0.6.4"
+leimu-mem = "0.6.5"
 
 bytemuck = { version = "1.25.2", features = ["derive", "impl_core_error", "align_offset"] }
 

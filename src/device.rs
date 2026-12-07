@@ -964,6 +964,44 @@ impl Device {
         })
     }
 
+    /// Queries [`FormatFeatures`] of a [`Format`].
+    #[inline]
+    pub fn query_format_features_image(
+        &self,
+        format: Format,
+    ) -> FormatFeatures {
+        let mut prop = vk::FormatProperties3::default();
+        unsafe {
+            self.instance()
+                .functions()
+                .get_physical_device_format_properties2(
+                    self.gpu_info().handle,
+                    format.into(),
+                    &mut vk::FormatProperties2::default().push_next(&mut prop)
+                );
+        }
+        FormatFeatures::from_bits_truncate(prop.optimal_tiling_features.as_raw())
+    }
+
+    /// Queries [`FormatFeatures`] of a [`Format`].
+    #[inline]
+    pub fn query_format_features_buffer(
+        &self,
+        format: Format,
+    ) -> FormatFeatures {
+        let mut prop = vk::FormatProperties3::default();
+        unsafe {
+            self.instance()
+                .functions()
+                .get_physical_device_format_properties2(
+                    self.gpu_info().handle,
+                    format.into(),
+                    &mut vk::FormatProperties2::default().push_next(&mut prop)
+                );
+        }
+        FormatFeatures::from_bits_truncate(prop.buffer_features.as_raw())
+    }
+
     /// Creates an [`Image`] with `attributes` and `alloc`.
     ///
     /// Limits for image creation **can** be queried before creating the image with
@@ -1301,5 +1339,18 @@ impl Device {
         f: impl FnOnce(Option<&vk::AllocationCallbacks<'_>>) -> T
     ) -> T {
         self.instance().use_allocation_callbacks(f)
+    }
+
+    #[inline]
+    pub(crate) fn use_tmp_arena<R>(
+        &self,
+        f: impl FnOnce(&dyn Allocator) -> R
+    ) -> R {
+        std::thread::LocalKey::with(
+            &TMP_ARENA,
+            |a| {
+                f(&a.guard())
+            }
+        )
     }
 }

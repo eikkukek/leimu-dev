@@ -76,7 +76,7 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
     /// - There **must** exist a resource with the `set` and `binding` in the currently bound
     ///   pipeline's [`PipelineLayout`], and:
     ///     - the set **must** have been created with the
-    ///       [`PipelineLayoutSetAttributes::push_descriptor`] set to `true`, and
+    ///       [`DescriptorSetLayoutAttributes::push_descriptor`] set to `true`, and
     ///     - the binding **must** be compatible with `resources` as described in the
     ///       `Applicable descriptor types` section of the variant, and
     ///     - the number of resources in `resources` **must** be equal to the number of resources in

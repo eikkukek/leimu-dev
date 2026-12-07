@@ -5,7 +5,6 @@ use core::{
 
 use leimu::{
     mem::arena::Arena,
-    raw_window_handle::HasDisplayHandle,
     include_spirv,
     pipeline_state,
 };
@@ -42,7 +41,7 @@ fn main() -> Result<(), leimu::AnyError> {
             )?;
         let window = event_loop.create_window(window::WindowAttributes::default()
             .with_title("test")
-            .with_inner_size(winit::dpi::PhysicalSize::new(799, 200))
+            .with_inner_size(winit::dpi::PhysicalSize::new(800, 200))
             .with_min_inner_size(winit::dpi::PhysicalSize::new(1, 1))
             .with_resizable(true)
         )?;
@@ -112,7 +111,7 @@ fn main() -> Result<(), leimu::AnyError> {
                         ::from_entry_point(leimu::EntryPoint::fragment("main")))?,
                     )
                 )?,
-                set_attributes: &[/*leimu::PipelineLayoutSetAttributes {
+                set_attributes: &[/*leimu::DescriptorSetAttributes {
                     set: 0,
                     push_descriptor: true,
                 }*/],
@@ -346,6 +345,7 @@ fn main() -> Result<(), leimu::AnyError> {
                         range: None,
                     }]),
                 )?;*/
+            pass.bind_vertex_buffers(&[])?;
             pass.draw(
                 3, 1,
                 0, 0,

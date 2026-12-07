@@ -4,6 +4,7 @@ use core::{
     ptr::NonNull,
     slice,
     alloc,
+    cell::LazyCell,
 };
 
 use tuhka::vk;
@@ -435,10 +436,12 @@ impl DescriptorPool {
                     let current_len = image_infos.len();
                     for (i, image_sampler) in s.iter().copied().enumerate() {
                         samplers.push(image_sampler.sampler.clone());
-                        images.push((
-                            image_sampler.image_view.clone(),
-                            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
-                        ));
+                        images.push(ImageResource {
+                            view: image_sampler.image_view.clone(),
+                            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                            access: vk::AccessFlags2::SHADER_SAMPLED_READ,
+                            stage: resource.exec_model.into(),
+                        });
                         if !image_sampler.image_view
                             .image()
                             .usage()
@@ -485,10 +488,12 @@ impl DescriptorPool {
                     };
                     let current_len = image_infos.len();
                     for (i, view) in s.iter().copied().enumerate() {
-                        images.push((
-                            view.clone(),
-                            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
-                        ));
+                        images.push(ImageResource {
+                            view: view.clone(),
+                            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                            access: vk::AccessFlags2::SHADER_SAMPLED_READ,
+                            stage: resource.exec_model.into(),
+                        });
                         if !view
                             .image()
                             .usage()
@@ -534,11 +539,56 @@ impl DescriptorPool {
                         ))?
                     };
                     let current_len = image_infos.len();
+                    let format = resource.image_format;
+                    let image_attributes = resource.image_attributes;
                     for (i, view) in s.iter().copied().enumerate() {
-                        images.push((
-                            view.clone(),
-                            vk::ImageLayout::GENERAL,
-                        ));
+                        if format != Format::Undefined
+                            && view.format() != format
+                        {
+                            Err(err!(
+                                "image format mismatch: the shader resource image format is `{format}`, but the view format is `{}`",
+                                view.format(),
+                            ))?
+                        }
+                        let features = LazyCell::new(|| self
+                            .device()
+                            .query_format_features_image(view.format())
+                        );
+                        if image_attributes.contains(ShaderImageAttributes::WRITE_WITHOUT_FORMAT)
+                            && !features.contains(FormatFeatures::STORAGE_WRITE_WITHOUT_FORMAT)
+                        {
+                            Err(err!(
+                                "shader image is written to without format, but image format `{}` does not support `{}`",
+                                view.format(),
+                                "STORAGE_WRITE_WITHOUT_FORMAT"
+                            ))?
+                        }
+                        if image_attributes.contains(ShaderImageAttributes::READ_WITHOUT_FORMAT)
+                            && !features.contains(FormatFeatures::STORAGE_READ_WITHOUT_FORMAT)
+                        {
+                            Err(err!(
+                                "shader image is written to without format, but image format `{}` does not support `{}`",
+                                view.format(),
+                                "STORAGE_READ_WITHOUT_FORMAT"
+                            ))?
+                        }
+                        if resource.image_attributes.contains(ShaderImageAttributes::STORAGE_ATOMIC)
+                            && !features.contains(FormatFeatures::STORAGE_IMAGE_ATOMIC)
+                        {
+                            Err(err!(
+                                "shader image is used in atomic operations, but image format `{}` does not support `{}`",
+                                view.format(),
+                                "STORAGE_IMAGE_ATOMIC"
+                            ))?
+                        }
+                        images.push(ImageResource {
+                            view: view.clone(),
+                            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                            access:
+                                vk::AccessFlags2::SHADER_STORAGE_READ
+                                | vk::AccessFlags2::SHADER_STORAGE_WRITE,
+                            stage: resource.exec_model.into(),
+                        });
                         if !view
                             .image()
                             .usage()
@@ -586,7 +636,11 @@ impl DescriptorPool {
                     };
                     let current_len = buffer_infos.len();
                     for (i, buf) in buf.iter().copied().enumerate() {
-                        buffers.push(buf.buffer.clone());
+                        buffers.push(BufferResource {
+                            buffer: buf.buffer.clone(),
+                            access: vk::AccessFlags2::UNIFORM_READ,
+                            stage: resource.exec_model.into(),
+                        });
                         if !buf.buffer
                             .usage()
                             .contains(BufferUsages::UNIFORM_BUFFER)
@@ -650,7 +704,13 @@ impl DescriptorPool {
                     };
                     let current_len = buffer_infos.len();
                     for (i, buf) in buf.iter().copied().enumerate() {
-                        buffers.push(buf.buffer.clone());
+                        buffers.push(BufferResource {
+                            buffer: buf.buffer.clone(),
+                            access:
+                                vk::AccessFlags2::SHADER_STORAGE_READ
+                                | vk::AccessFlags2::SHADER_STORAGE_WRITE,
+                            stage: resource.exec_model.into(),
+                        });
                         if !buf.buffer
                             .usage()
                             .contains(BufferUsages::STORAGE_BUFFER)
@@ -774,7 +834,7 @@ impl DescriptorPool {
                 DescriptorSetResources {
                     buffers,
                     images,
-                    samplers,
+                    _samplers: samplers,
                 })
         }))
     }

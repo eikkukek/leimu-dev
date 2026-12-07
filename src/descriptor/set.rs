@@ -11,10 +11,23 @@ use sync::atomic::{self, AtomicU64};
 use mem::alloc_vec::FixedVec32;
 use mem::pack::{pack_alloc, pack_block};
 
+pub(crate) struct BufferResource {
+    pub buffer: Buffer,
+    pub access: vk::AccessFlags2,
+    pub stage: vk::PipelineStageFlags2,
+}
+
+pub(crate) struct ImageResource {
+    pub view: ImageView,
+    pub layout: vk::ImageLayout,
+    pub access: vk::AccessFlags2,
+    pub stage: vk::PipelineStageFlags2,
+}
+
 pub(crate) struct DescriptorSetResources {
-    pub buffers: FixedVec32<Buffer, AnyAllocator>,
-    pub images: FixedVec32<(ImageView, vk::ImageLayout), AnyAllocator>,
-    pub samplers: FixedVec32<Sampler, AnyAllocator>,
+    pub buffers: FixedVec32<BufferResource, AnyAllocator>,
+    pub images: FixedVec32<ImageResource, AnyAllocator>,
+    pub _samplers: FixedVec32<Sampler, AnyAllocator>,
 }
 
 /// Specifies parameters for [`DescriptorSet`] creation.
@@ -42,6 +55,10 @@ struct Inner {
     pack_layout: alloc::Layout,
 }
 
+/// A descriptor set [allocated] from a [`DescriptorPool`].
+///
+/// This **can** be used to bind shader resources with
+/// [`GeneralPipelineCommands::bind_descriptor_sets`].
 pub struct DescriptorSet {
     inner: NonNull<Inner>,
     tag: Option<NonNull<[u8]>>,
@@ -147,6 +164,24 @@ impl DescriptorSet {
     pub fn binding_numbers(&self) -> &[u32] {
         unsafe {
             &self.inner().binding_numbers
+        }
+    }
+
+    #[inline]
+    pub(crate) fn buffers(&self) -> &[BufferResource] {
+        unsafe {
+            &self.inner()
+                .resources
+                .buffers
+        }
+    }
+
+    #[inline]
+    pub(crate) fn images(&self) -> &[ImageResource] {
+        unsafe {
+            &self.inner()
+                .resources
+                .images
         }
     }
 

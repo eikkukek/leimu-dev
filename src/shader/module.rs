@@ -20,7 +20,7 @@ use sync::{
 
 use mem::pack::{pack_alloc, pack_block};
 
-use spirv::{op, WordExt};
+use spirv::{op, WordExt, reflect};
 
 use super::capability::*;
 
@@ -52,14 +52,15 @@ struct Inner {
     device: Device,
     handle: vk::ShaderModule,
     ref_count: AtomicU64,
+    atomic_images: NonNull<[reflect::Id]>,
+    spirv: NonNull<[u32]>,
+    tag: Option<NonNull<[u8]>>,
     pack_layout: Layout,
 }
 
 /// A SPIR-V shader module.
 pub struct ShaderModule {
     inner: NonNull<Inner>,
-    spirv: NonNull<[u32]>,
-    tag: Option<NonNull<[u8]>>,
     allocator: AnyAllocator,
 }
 
@@ -115,10 +116,11 @@ impl ShaderModule {
         let mut capabilities: SmallVec<[op::Capability; 7]> = SmallVec::new();
         let mut atomic_inst_ptr_types = SmallVec::new();
         let mut non_uniform_rotate = SmallVec::<[_; 13]>::new();
+        let mut atomic_images = SmallVec::<[_; 13]>::new();
         module.parse_full_capture_inst(|module, mut inst| {
             if inst.code() == op::Code::CAPABILITY {
                 capabilities.push(op::Capability::parse_one(&mut inst).unwrap());
-                inst.reset();
+                return
             }
             let code = inst.code();
             if let Some(mut result) = if matches!(code,
@@ -142,7 +144,6 @@ impl ShaderModule {
             ) {
                 inst.advance(2).ok();
                 let pointer = op::IdRef::parse_one(&mut inst).unwrap();
-                inst.reset();
                 Some(module.get_result(pointer).unwrap())
             } else if inst.code() == op::Code::ATOMIC_STORE {
                 let pointer = op::IdRef::parse_one(&mut inst).unwrap();
@@ -152,13 +153,64 @@ impl ShaderModule {
             } {
                 assert!(result.code().get_inst_info().has_id_result_type);
                 atomic_inst_ptr_types.push((code, op::IdRef::parse_one(&mut result).unwrap()));
+                return
+            }
+            if code == op::Code::IMAGE_TEXEL_POINTER {
+                inst.advance(2);
+                let mut image = op::IdRef::parse_one(&mut inst).unwrap();
+                let mut result = module.get_result(image).unwrap();
+                loop {
+                    match result.code() {
+                        op::Code::VARIABLE => break,
+                        op::Code::ACCESS_CHAIN => {
+                            result.advance(2).unwrap();
+                            image = op::IdRef::parse_one(&mut result).unwrap();
+                            result = module
+                                .get_result(image)
+                                .unwrap();
+                        },
+                        op::Code::PTR_ACCESS_CHAIN => {
+                            result.advance(2).unwrap();
+                            image = op::IdRef::parse_one(&mut result).unwrap();
+                            result = module
+                                .get_result(image)
+                                .unwrap();
+                        },
+                        op::Code::LOAD => {
+                            result.advance(2).unwrap();
+                            image = op::IdRef::parse_one(&mut result).unwrap();
+                            result = module
+                                .get_result(image)
+                                .unwrap();
+                        },
+                        op::Code::COPY_OBJECT => {
+                            result.advance(2).unwrap();
+                            image = op::IdRef::parse_one(&mut result).unwrap();
+                            result = module
+                                .get_result(image)
+                                .unwrap()
+                        },
+                        op::Code::COPY_MEMORY => {
+                            result.advance(1).unwrap();
+                            image = op::IdRef::parse_one(&mut result).unwrap();
+                            result = module
+                                .get_result(image)
+                                .unwrap();
+                        },
+                        x => panic!("invalid `OpImageTexelPointer` `image` operand source instruction `{x}`"),
+                    }
+                }
+                atomic_images.push(image);
+                return
             }
             if code == op::Code::GROUP_NON_UNIFORM_ROTATE_KHR {
                 inst.advance(1).ok();
                 non_uniform_rotate.push(op::IdRef::parse_one(&mut inst).unwrap());
-                inst.reset();
+                return
             }
         }).unwrap();
+        atomic_images.sort();
+        atomic_images.dedup();
         let mut query_args = QueryArgs {
             module,
             atomic_inst_ptr_types,
@@ -173,11 +225,7 @@ impl ShaderModule {
                 Err(ShaderValidationError::CapabilityNotSupported { capability, message: None })?
             }
         }
-        for &(code, type_id) in query_args.atomic_inst_ptr_types
-            .iter().filter(|&&(code, _)| !matches!(
-                code,
-                op::Code::ATOMIC_FADD_EXT | op::Code::ATOMIC_FMAX_EXT | op::Code::ATOMIC_FMIN_EXT
-            ))
+        for &(code, type_id) in &query_args.atomic_inst_ptr_types
         {
             let mut result_type = query_args.module
                 .get_result(type_id)
@@ -187,6 +235,11 @@ impl ShaderModule {
             let mut ty = query_args.module
                 .get_result(op::IdRef::parse_one(&mut result_type).unwrap())
                 .unwrap();
+            if storage_class == op::StorageClass::IMAGE {
+            }
+            if !matches!(code, op::Code::ATOMIC_FADD_EXT | op::Code::ATOMIC_FMAX_EXT | op::Code::ATOMIC_FMIN_EXT) {
+                continue;
+            }
             if ty.code() == op::Code::TYPE_FLOAT
             {
                 if !matches!(code,
@@ -296,21 +349,27 @@ impl ShaderModule {
         }?;
         let mut inner = NonNull::dangling();
         let mut tag_ptr = None;
-        let (pack_allocation, mut spirv) = 
+        let (pack_allocation, mut spirv, mut atomic_images_ptr) = 
             if let Some(tag) = attributes.tag {
                 let mut no_slice_spirv = NonNull::dangling();
+                let mut no_slice_atomic_images = NonNull::dangling();
                 let mut no_slice_tag = NonNull::dangling();
                 let allocation = pack_alloc(
                     &allocator,
                     [
                         pack_block(&mut inner, 1).unwrap(),
                         pack_block(&mut no_slice_spirv, attributes.spirv.len()).unwrap(),
+                        pack_block(&mut no_slice_atomic_images, atomic_images.len()).unwrap(),
                         pack_block(&mut no_slice_tag, tag.len()).unwrap(),
                     ],
                 ).expect("allocation failed");
                 let spirv = NonNull::slice_from_raw_parts(
                     no_slice_spirv,
                     attributes.spirv.len()
+                );
+                let atomic_images = NonNull::slice_from_raw_parts(
+                    no_slice_atomic_images,
+                    atomic_images.len()
                 );
                 unsafe {
                     tag.as_ptr()
@@ -323,40 +382,49 @@ impl ShaderModule {
                         tag.len()
                     ))
                 }
-                (allocation, spirv)
+                (allocation, spirv, atomic_images)
             } else {
                 let mut no_slice_spirv = NonNull::dangling();
+                let mut no_slice_atomic_images = NonNull::dangling();
                 let allocation = pack_alloc(
                     &allocator,
                     [
                         pack_block(&mut inner, 1).unwrap(),
                         pack_block(&mut no_slice_spirv, attributes.spirv.len()).unwrap(),
+                        pack_block(&mut no_slice_atomic_images, atomic_images.len()).unwrap(),
                     ],
                 ).expect("allocation failed");
                 let spirv = NonNull::slice_from_raw_parts(
                     no_slice_spirv,
                     attributes.spirv.len()
                 );
-                (allocation, spirv)
+                let atomic_images = NonNull::slice_from_raw_parts(
+                    no_slice_atomic_images,
+                    atomic_images.len()
+                );
+                (allocation, spirv, atomic_images)
             };
         assert!(pack_allocation.0.addr() == inner.addr());
         unsafe {
+            spirv.as_mut()
+                .copy_from_slice(attributes.spirv);
+            atomic_images_ptr.as_mut()
+                .copy_from_slice(&atomic_images);
             inner.write(Inner {
                 device,
                 handle,
                 ref_count: AtomicU64::new(1),
+                atomic_images: atomic_images_ptr,
+                spirv,
+                tag: tag_ptr,
                 pack_layout: pack_allocation.1,
             });
-            spirv.as_mut()
-                .copy_from_slice(attributes.spirv);
         }
         if let Some(tag) = attributes.tag {
             log::trace!("created `ShaderModule` `{tag}`")
         }
         Ok(Self {
             inner,
-            spirv,
-            tag: tag_ptr, 
             allocator,
         })
     }
@@ -379,14 +447,16 @@ impl ShaderModule {
     /// Gets the debug tag of this module.
     #[inline]
     pub fn tag(&self) -> Option<&str> {
-        self.tag.map(|ptr| unsafe {
-            str::from_utf8_unchecked(
-                slice::from_raw_parts(
-                    ptr.cast().as_ptr(),
-                    ptr.len(),
+        unsafe {
+            self.inner().tag.map(|ptr| {
+                str::from_utf8_unchecked(
+                    slice::from_raw_parts(
+                        ptr.cast().as_ptr(),
+                        ptr.len(),
+                    )
                 )
-            )
-        })
+            })
+        }
     }
 
     /// Gets the SPIR-V bytecode used to create this module.
@@ -394,9 +464,18 @@ impl ShaderModule {
     pub fn spirv(&self) -> &[u32] {
         unsafe {
             slice::from_raw_parts(
-                self.spirv.cast().as_ptr(),
-                self.spirv.len(),
+                self.inner().spirv.cast().as_ptr(),
+                self.inner().spirv.len(),
             )
+        }
+    }
+
+    /// Returns an iterator over SPIR-V IDs of image `OpVariable` instructions that are used in
+    /// atomic operations.
+    #[inline]
+    pub fn atomic_images(&self) -> &[reflect::Id] {
+        unsafe {
+            self.inner().atomic_images.as_ref()
         }
     }
 
@@ -429,8 +508,6 @@ impl Clone for ShaderModule {
         }
         Self {
             inner: self.inner,
-            spirv: self.spirv,
-            tag: self.tag,
             allocator: self.allocator.clone(),
         }
     }

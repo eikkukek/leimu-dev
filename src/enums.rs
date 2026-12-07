@@ -305,7 +305,7 @@ impl From<TessellationDomainOrigin> for vk::TessellationDomainOrigin {
 */
 /// Controls polygon rasterization mode.
 #[repr(i32)]
-#[derive(Default, Clone, Copy, Zeroable, ByteEq, ByteHash)]
+#[derive(Default, Clone, Copy, Zeroable, ByteEq, ByteHash, Debug)]
 pub enum PolygonMode {
     /// Specifies that polygons are rendered normally.
     ///
@@ -509,9 +509,14 @@ impl From<ImageDim> for vk::ImageType {
     }
 }
 /// Represents number of image view dimensions and whether the view is arrayed.
+///
+    /// The default value is [`Auto`][Self::Auto].
 #[repr(i32)]
-#[derive(Clone, Copy, Zeroable, ByteEq, ByteHash, Debug)]
+#[derive(Default, Clone, Copy, Zeroable, ByteEq, ByteHash, Debug)]
 pub enum ImageViewDim {
+    /// The dimension is inferred from the image.
+    #[default]
+    Auto = -1,
     /// 1-dimensional view.
     Dim1 = 0,
     /// 2-dimensional view.
@@ -528,12 +533,6 @@ pub enum ImageViewDim {
     CubeArray = 6,
 }
 unsafe impl NoUninit for ImageViewDim {}
-impl From<ImageViewDim> for vk::ImageViewType {
-    #[inline]
-    fn from(value: ImageViewDim) -> Self {
-        Self::from_raw(value as i32)
-    }
-}
 /// Specifies filters used for sampling operations.
 ///
 /// The default value is [`Nearest`][Self::Nearest].

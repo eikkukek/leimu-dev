@@ -33,6 +33,12 @@ impl<'a, 'b> SwapchainImageView<'a, 'b> {
     pub fn extent(&self) -> ImageExtent {
         self.view.image().extent()
     }
+
+    /// Returns the format of the image view.
+    #[inline]
+    pub fn format(&self) -> Format {
+        self.view.format()
+    }
 }
 
 impl HasImageView for SwapchainImageView<'_, '_> {
@@ -657,8 +663,14 @@ impl<'a> Swapchain<'a> {
     pub fn update(
         &self,
         present_parameters: &mut PresentParameters<'_>,
-    ) -> Result<(), Error> {
-        self.create_swapchain(present_parameters)
+    ) -> Result<ImageExtent, Error> {
+        self.create_swapchain(present_parameters)?;
+        Ok(self.inner.state
+            .lock().image_views
+            .first()
+            .map(|img| img.image().extent())
+            .unwrap_or_default()
+        )
     }
 
     /// Presents to the [`Surface`] of this swapchain.
