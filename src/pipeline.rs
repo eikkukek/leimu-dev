@@ -1,5 +1,6 @@
 mod cache;
 mod vertex;
+mod mesh;
 mod state;
 
 use core::num::NonZeroU32;
@@ -9,6 +10,7 @@ use crate::*;
 pub use cache::*;
 pub use state::*;
 pub use vertex::*;
+pub use mesh::*;
 
 /// Specifies the formats of attachments for a graphics pipeline.
 #[derive(Default, Clone, Copy)]
@@ -56,6 +58,7 @@ impl FromIterator<DynamicState> for PipelineDynamicStates {
 
 /// Specifies shader sugroup size control for a pipeline.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub enum ShaderSubgroupSizeControl {
     /// Specifies that the subgroup size **may** vary in the shader stage.
     Varying,

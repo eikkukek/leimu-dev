@@ -218,8 +218,10 @@ pub(super) mod prelude {
             /// The error message.
             message: Option<String>,
         },
-        /// Indicates that `vkCreateShaderModule` failed.
-        VulkanError(tuhka::vk::Result),
+        /// Specifies that an error parsing the SPIR-V occurred.
+        ParseError(spirv::ParseError),
+        /// Indicates that a Vulkan error occurred.
+        VulkanError(VulkanError),
     }
     impl From<spirv_tools::Error> for ShaderValidationError {
         #[inline]
@@ -231,6 +233,18 @@ pub(super) mod prelude {
         #[inline]
         fn from(value: String) -> Self {
             Self::ValidationError(value)
+        }
+    }
+    impl From<spirv::ParseError> for ShaderValidationError {
+        #[inline]
+        fn from(value: spirv::ParseError) -> Self {
+            Self::ParseError(value)
+        }
+    }
+    impl From<VulkanError> for ShaderValidationError {
+        #[inline]
+        fn from(value: VulkanError) -> Self {
+            Self::VulkanError(value)
         }
     }
     impl_into_error!(ShaderValidationError, "shader validation failed");
@@ -248,18 +262,25 @@ pub(super) mod prelude {
                         write!(f, "SPIR-V capability {capability:?} not supported")
                     }
                 },
-                Self::VulkanError(_) => write!(f, "`vkCreateShaderModule` failed"),
+                Self::ParseError(_) => {
+                    write!(f, "failed to parse SPIR-V")
+                },
+                Self::VulkanError(_) => write!(f, "a Vulkan error occurred"),
             }
         }
     }
     impl error::Error for ShaderValidationError {
         #[inline]
         fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-            __variant_some!(Self::VulkanError = self)
+            match self {
+                Self::ParseError(err) => Some(err),
+                Self::VulkanError(err) => Some(err),
+                _ => None,
+            }
         }
     }
 
-    /// A reflection error returned by [`ShaderModule::in_entry_point`].
+    /// A reflection error returned by [`ShaderModule::create_stage`].
     #[derive(Debug)]
     pub enum ShaderReflectError {
         /// Indicates that the entry point was not found.
@@ -279,15 +300,15 @@ pub(super) mod prelude {
             /// The shader stage of the shader.
             found: ExecutionModel,
         },
-        /// Indicates that the [`TaskEXT`] shader stage was used, but the [`vk_ext::task_shader`]
+        /// Indicates that the [`Task`] shader stage was used, but the [`vk_ext::task_shader`]
         /// feature is not enabled.
         ///
-        /// [`TaskEXT`]: ShaderStage::TaskEXT
+        /// [`Task`]: ExecutionModel::Task
         TaskShaderNotEnabled,
-        /// Indicates that the [`MeshEXT`] shader stage was used, but the [`vk_ext::mesh_shader`]
+        /// Indicates that the [`Mesh`] shader stage was used, but the [`vk_ext::mesh_shader`]
         /// feature is not enabled.
         ///
-        /// [`MeshEXT`]: ShaderStage::MeshEXT
+        /// [`Mesh`]: ExecutionModel::Mesh
         MeshShaderNotEnabled,
         /// Indicates that a `spec_id` is duplicated within specialization entries.
         SpecEntryDuplicates {
@@ -305,6 +326,11 @@ pub(super) mod prelude {
         InputLocationOverlap {
             /// The duplicate location.
             duplicate_location: u32,
+        },
+        /// Indicates that reflecting the amount of locations an input variable consumes failed.
+        UnknownInputLocationSpan {
+            /// The location which reflection failed on.
+            location: u32,
         },
     }
     impl_into_error!(ShaderReflectError, "shader reflection failed");
@@ -350,6 +376,11 @@ pub(super) mod prelude {
                 Self::InputLocationOverlap { duplicate_location } => {
                     write!(f, "`Input` variable has a duplicate location `{duplicate_location}`")
                 },
+                Self::UnknownInputLocationSpan {
+                    location,
+                } => {
+                    write!(f, "unknown `Input` variable location span at `Location` `{location}`")
+                }
             }
         }
     }
@@ -359,79 +390,168 @@ pub(super) mod prelude {
             __variant_some!(Self::ReflectError = self)
         }
     }
+    impl From<spirv::reflect::ReflectError> for ShaderReflectError {
+        #[inline]
+        fn from(value: spirv::reflect::ReflectError) -> Self {
+            Self::ReflectError(value)
+        }
+    }
+    impl From<spirv::ParseError> for ShaderReflectError {
+        #[inline]
+        fn from(value: spirv::ParseError) -> Self {
+            Self::ReflectError(value.into())
+        }
+    }
 
+    /// Indicates that a Vulkan function call returned an error.
+    #[derive(Debug)]
+    pub struct VulkanError {
+        /// The name of the function.
+        pub function: &'static str,
+        /// The error code.
+        pub err: tuhka::vk::Result,
+    }
+    impl Display for VulkanError {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "`{}` failed with error `{}`",
+                self.function, self.err,
+            )
+        }
+    }
+    impl error::Error for VulkanError {}
+
+    /// An error retuned by [`Device::create_pipeline_layout`]
     #[derive(Debug)]
     pub enum PipelineLayoutError {
-        Internal(Error),
+        /// Indicates that there is a duplicate descriptor set/binding pair in the layout.
         DuplicateSetBinding {
+            /// The duplicate set.
             set: u32,
+            /// The duplicate binding.
             binding: u32,
         },
+        /// Indicates that inline uniform blocks are used without enabling
+        /// [`vk_13::inline_uniform_block`].
         InlineUniformBlockNotEnabled,
+        /// Indicates that a descriptor could not be converted to an inline uniform block binding,
+        /// because the descriptor type is not [`DescriptorType::UniformBuffer`].
         InvalidInlineUniformBlock {
+            /// The name of the resource.
             name: CompactStr,
+            /// The reflected type of the resource.
             found_type: DescriptorType,
         },
-        UnresolvedStructSize {
-            resource_name: CompactStr,
-        },
+        /// Indicates that the size of structure would exceed [`u32::MAX`].
         StructSizeTooBig {
+            /// The name of the resource.
             resource_name: CompactStr,
+            /// The resoulved [`usize`] size of the structure.
             resolved_size: usize,
         },
+        /// Indicates that an inline uniform block binding is too large.
         InlineUniformBlockTooBig {
+            /// The name of the resource.
             resource_name: CompactStr,
+            /// The resolved size of the inline uniform block.
             resolved_size: u32,
+            /// The maximum size of a uniform block, as specified by
+            /// [`vk_13::inline_uniform_block::Properties::max_size`].
             max_size: u32,
         },
+        /// Indicates that the size of an inline uniform block binding couldn't be resolved, because
+        /// [`DescriptorBindingAttributes::fill_struct_hole`] was not provided.
+        UnresolveInlineUniformBlockSize {
+            /// The name of the resource.
+            resource_name: CompactStr,
+        },
+        /// Indicates that the maximum count of descriptors of a type was exceeded in the layout.
         TooManyDescriptors {
+            /// The number of resources of `descriptor_types`.
             count: u32,
+            /// The maximum allowed number of resources of `descriptor_types`.
             max_count: u32,
+            /// The descriptor types counted towards the final count.
             descriptor_types: &'static [DescriptorType],
         },
+        /// Indicates that the maximum count of descriptors of a type was exceeded in a shader
+        /// stage.
         TooManyDescriptorsInStage {
-            count: u32,
-            max_count: u32,
+            /// The [`ExecutionModel`] in which the limit was exceeded.
             stage: ExecutionModel,
+            /// The number of resources in `stage` of `descriptor_types`.
+            count: u32,
+            /// The maximum allowed number of resources in `stage` of `descriptor_types`.
+            max_count: u32,
+            /// The descriptor types counted towards the final count.
             descriptor_types: &'static [DescriptorType],
         },
+        /// Indicates that the maximum total size of all inline uniform blocks in a pipeline layout
+        /// was exceeded.
         MaxInlineUniformTotalSizeExceeded {
+            /// The maximum allowed total size in bytes.
             max_total_size: u32,
+            /// The calculated total size in bytes.
             total_size: u32,
         },
+        /// Indicates that there were too many descriptors in `stage`.
         TooManyResourcesInStage {
+            /// The calculated count.
             count: u32,
+            /// The maximum allowed count.
             max_count: u32,
+            /// The [`ExecutionModel`] in which the limit was exceeded.
             stage: ExecutionModel,
         },
+        /// Indicates that a push constant range offset is not a multiple of `4`.
         InvalidPushConstantOffset {
+            /// The offset.
             offset: u32,
+            /// The [`ExecutionModel`] of the invalid push constant.
             stage: ExecutionModel,
         },
+        /// Indicates that a push constant range size is not a multiple of `4`.
         InvalidPushConstantSize {
+            /// The size.
             size: u32,
+            /// The [`ExecutionModel`] of the invalid push constant.
             stage: ExecutionModel,
         },
-        PushConstantOutOfRange {
+        /// Indicates that a push constant range would exceed the maximum supported size of the
+        /// [`Device`].
+        PushConstantTooLarge {
+            /// The offset of the push constant range.
             offset: u32,
+            /// The size of the push constant range.
             size: u32,
+            /// The maximum size, as specified by [`GpuLimits::max_push_constants_size`].
             max_size: u32,
+            /// The [`ExecutionModel`] in which the limit was exceeded.
             stage: ExecutionModel,
         },
+        /// Indicates that push descriptor sets are used, but the [`vk_14::push_descriptor`] feature
+        /// is not enabled.
         PushDescriptorNotEnabled,
+        /// Indicates that too many push descriptor sets were included in the layout.
         TooManyPushDescriptors {
+            /// The number of push descriptor sets in the layout.
             count: u32,
+            /// The maximum allowed push descriptors, as specified in
+            /// [`vk_14::push_descriptor::Properties::max_push_descriptors`].
             max_count: u32,
         },
+        /// Indicates that a descriptor type that cannot be in a push descriptor set is in a push
+        /// descriptor set.
         InvalidPushDescriptorType {
+            /// The invalid descriptor type.
             descriptor_type: DescriptorType,
         },
+        /// Indicates that a vulkan error occurred.
+        VulkanError(VulkanError),
     }
     impl_into_error!(PipelineLayoutError, "failed to create pipeline layout");
     impl Display for PipelineLayoutError {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                Self::Internal(_) => write!(f, "internal error occurred"),
                 Self::DuplicateSetBinding { set, binding } => {
                     write!(f, "duplicate `set/binding` pair `({set}, {binding})`")
                 },
@@ -441,9 +561,6 @@ pub(super) mod prelude {
                 Self::InvalidInlineUniformBlock { name, found_type } => {
                     write!(f, "cannot convert descriptor `{found_type:?}` to `InlineUniformBlock` for descriptor binding `{name}`")
                 },
-                Self::UnresolvedStructSize { resource_name } => {
-                    write!(f, "couldn't resolve struct size for resource `{resource_name}`")
-                },
                 Self::StructSizeTooBig { resource_name, resolved_size } => {
                     write!(f, "the size `{resolved_size}` of the block of resource `{resource_name}` is more than `u32::MAX`")
                 },
@@ -451,6 +568,11 @@ pub(super) mod prelude {
                     write!(f,
                         "the size `{resolved_size}` of `InlineUniformBlock` binding `{resource_name}` is greater than {}",
                         format_args!("the maximum {max_size}"),
+                    )
+                },
+                Self::UnresolveInlineUniformBlockSize { resource_name } => {
+                    write!(f,
+                        "the struct size of inline uniform block `{resource_name}` is unresolved"
                     )
                 },
                 Self::TooManyDescriptors { count, max_count, descriptor_types } => {
@@ -466,7 +588,7 @@ pub(super) mod prelude {
                 Self::MaxInlineUniformTotalSizeExceeded { max_total_size, total_size } => {
                     write!(f,
                         "maximum total size `{max_total_size}` of inline uniform blocks accross all stages exceeded: {}",
-                        format_args!("caluclated size is `{total_size}`"),
+                        format_args!("calculated size is `{total_size}`"),
                     )
                 },
                 Self::TooManyResourcesInStage { count, max_count, stage } => {
@@ -475,7 +597,7 @@ pub(super) mod prelude {
                     )
                 },
                 Self::InvalidPushConstantOffset { offset, stage } => {
-                    write!(f, "the offset of the push constant in stage `{stage:?}` (`{offset}`) is not a multiple of 4")
+                    write!(f, "the offset of the push constant in stage `{stage:?}` (`{offset}`) is not a multiple of `4`")
                 },
                 &Self::InvalidPushConstantSize { size, stage } => {
                     if size == 0 {
@@ -484,7 +606,7 @@ pub(super) mod prelude {
                         write!(f, "the size of the push constant in stage `{stage:?}` (`{size}`) is not a multiple of `4`")
                     }
                 },
-                &Self::PushConstantOutOfRange { offset, size, max_size, stage } => {
+                &Self::PushConstantTooLarge { offset, size, max_size, stage } => {
                     write!(f,
                         "the push constant in stage `{stage:?}` is out of range of the maximum push constant size `{max_size}` {}",
                         format_args!("with offset `{offset}` and size `{size}`")
@@ -499,38 +621,53 @@ pub(super) mod prelude {
                 Self::InvalidPushDescriptorType { descriptor_type } => {
                     write!(f, "push descriptor binding has an invalid descriptor type `{descriptor_type:?}`")
                 },
+                Self::VulkanError(_) => write!(f, "a Vulkan error occurred"),
             }
         }
-    }
-
+    } 
     impl error::Error for PipelineLayoutError {
 
         #[inline]
         fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-            __variant_some!(Self::Internal = self)
+            __variant_some!(Self::VulkanError = self)
         }
     }
-   
+    impl From<VulkanError> for PipelineLayoutError {
+        #[inline]
+        fn from(value: VulkanError) -> Self {
+            Self::VulkanError(value)
+        }
+    }
     /// An error returned by [`Device::create_vertex_pipeline`].
     #[derive(Debug)]
-    pub enum VertexPipelineError {
-        /// Indicates that the pipeline layout type is not [vertex].
-        ///
-        /// [vertex]: PipelineLayoutType::vertex
+    pub enum GraphicsPipelineError {
+        /// Indicates that the pipeline layout type is does not match the type of pipeline created.
         MismatchedPipelineLayoutType,
         /// Indicates an error in validating [pipeline states].
         ///
-        /// [pipeline states]: VertexPipelineAttributes::initial_state
+        /// [pipeline states]: crate::pipeline_state
         StateValidationFailed(DynamicState, Error),
         /// Indicates that [`ShaderSubgroupSizeControl`] is used without enabling
         /// [`vk_13::subgroup_size_control`].
         ShaderSubgroupSizeControlWithoutFeature,
-        /// Indicates that [`ShaderSubgroupSizeControl::Required`] is used, which is not supported
-        /// for [`VertexPipeline`].
-        UnsupportedRequiredSubgroupSize,
-        /// Indicates that a pipeline state's [kind] cannot be dynamic on the [Device].
-        ///
-        /// [kind]: PipelineStateObject::KIND
+        /// Indicates that [`ShaderSubgroupSizeControl::Required`] is used for a stage that doesn't
+        /// allow specifying required subgroup size.
+        UnsupportedRequiredSubgroupSize {
+            /// The type of shader that isn't supported.
+            execution_model: ExecutionModel,
+        },
+        /// Indicates that the `subgroup_size` of [`ShaderSubgroupSizeControl::Required`], is not in
+        /// the range `min_subgroup_size..=max_subgroup_size` of
+        /// [`vk_13::subgroup_size_control::Properties`].
+        InvalidRequiredRequiredSubgroupSize {
+            /// The requested `subgroup_size`.
+            required_size: u32,
+            /// The minimum supported subgroup size.
+            min_size: u32,
+            /// The maximum supported subgroup size.
+            max_size: u32,
+        },
+        /// Indicates that a pipeline state cannot be dynamic on the [`Device`].
         DynamicStateNotSupported {
             /// The [`DynamicState`] that is not supported.
             kind: DynamicState,
@@ -548,11 +685,10 @@ pub(super) mod prelude {
         ///
         /// [stencil format]: PipelineAttachmentFormats::depth
         InvalidStencilFormat(Format),
-        /// Indicates that `vkCreateGraphicsPipelines` failed.
-        VulkanError(tuhka::vk::Result),
+        /// Indicates that a vulkan error occurred.
+        VulkanError(VulkanError),
     }
-
-    impl Display for VertexPipelineError {
+    impl Display for GraphicsPipelineError {
 
         #[inline]
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -565,8 +701,17 @@ pub(super) mod prelude {
                 Self::ShaderSubgroupSizeControlWithoutFeature => {
                     write!(f, "`ShaderSubgroupSizeControl` used, but the `vk_13::subgroup_size_control` feature is not enabled")
                 },
-                Self::UnsupportedRequiredSubgroupSize => {
-                    write!(f, "`ShaderSubgroupSizeControl::Required` used for vertex pipeline")
+                Self::UnsupportedRequiredSubgroupSize { 
+                    execution_model
+                } => {
+                    write!(f,
+                        "`ShaderSubgroupSizeControl::Required` used for `{execution_model:?}` shader, which is not supported"
+                    )
+                },
+                Self::InvalidRequiredRequiredSubgroupSize { required_size, min_size, max_size } => {
+                    write!(f,
+                        "`subgroup_size` `{required_size}` is not in the range `{min_size}..={max_size}`",
+                    )
                 },
                 Self::DynamicStateNotSupported {
                     kind,
@@ -588,13 +733,12 @@ pub(super) mod prelude {
                     write!(f, "`stencil` format `{format}` doesn't have a depth component")
                 },
                 Self::VulkanError(_) => {
-                    write!(f, "failed to create `vkCreateGraphicsPipelines` failed")
+                    write!(f, "a Vulkan error occurred")
                 },
             }
         }
     }
-
-    impl error::Error for VertexPipelineError {
+    impl error::Error for GraphicsPipelineError {
 
         #[inline]
         fn source(&self) -> Option<&(dyn error::Error + 'static)> {
@@ -603,6 +747,12 @@ pub(super) mod prelude {
                 Self::VulkanError(err) => Some(err),
                 _ => None,
             }
+        }
+    }
+    impl From<VulkanError> for GraphicsPipelineError {
+        #[inline]
+        fn from(value: VulkanError) -> Self {
+            Self::VulkanError(value)
         }
     }
 }

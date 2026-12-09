@@ -495,7 +495,7 @@ impl Device {
             last_q = next_q;
             queue_create_infos.push(vk::DeviceQueueCreateInfo::default()
                 .queue_family_index(last_q.queue_family_index)
-                .queue_priorities(&last_q.queue_priorities)
+                .queue_priorities(last_q.queue_priorities)
             );
         }
         let mut q_flags = QueueFlags::empty();
@@ -536,7 +536,7 @@ impl Device {
         }
         queue_create_infos.push(vk::DeviceQueueCreateInfo::default()
             .queue_family_index(last_q.queue_family_index)
-            .queue_priorities(&last_q.queue_priorities)
+            .queue_priorities(last_q.queue_priorities)
         );
         let enabled_extensions = ctx.required_extensions.clone();
         let p_enabled_extension_names: Vec32<*const i8> = enabled_extensions
@@ -561,7 +561,7 @@ impl Device {
                 gpu_info.handle,
                 &create_info,
                 cb,
-            ).describe_err("failed to create `VkDevice`")
+            ).describe_err("`vkCreateDevice` failed")
         })?;
         struct Guard<'a>(&'a Instance, tuhka::Device);
         impl Drop for Guard<'_> {
@@ -1023,7 +1023,7 @@ impl Device {
     /// [mip levels]: ImageAttributes::mip_levels
     /// [array layers]: ImageAttributes::array_layers
     /// [sample counts]: ImageAttributes::samples
-    /// [`Allocator`]: core::alloc:Allocator
+    /// [`Allocator`]: core::alloc::Allocator
     #[inline]
     pub fn create_image(
         &self,
@@ -1168,12 +1168,44 @@ impl Device {
         attributes: VertexPipelineAttributes<'_>,
         pipeline_layout: &PipelineLayout,
         pipeline_cache: Option<PipelineCache>,
-    ) -> Result<VertexPipeline, VertexPipelineError> {
+    ) -> Result<VertexPipeline, GraphicsPipelineError> {
         std::thread::LocalKey::with(
             &TMP_ARENA,
             |arena| {
                 let tmp_alloc = arena.guard();
                 VertexPipeline::new(
+                    self.clone(),
+                    attributes,
+                    pipeline_layout.clone(),
+                    pipeline_cache, 
+                    &tmp_alloc,
+                )
+            }
+        )
+    }
+
+    /// Creates a [`MeshPipeline`].
+    ///
+    /// # Parameters
+    /// - `attributes`: the parameters used to create this pipeline.
+    /// - `pipeline_layout`: the [`PipelineLayout`] of this pipeline.
+    /// - `pipeline_cache`: an optional [`PipelineCache`] object.
+    ///
+    /// # Valid usage
+    /// In addition to the valid usages of [`MeshPipelineAttributes`]:
+    /// - the type of `pipeline_layout` **must** be [`PipelineLayoutType::mesh`].
+    #[inline]
+    pub fn create_mesh_pipeline(
+        &self,
+        attributes: MeshPipelineAttributes<'_>,
+        pipeline_layout: &PipelineLayout,
+        pipeline_cache: Option<PipelineCache>,
+    ) -> Result<MeshPipeline, GraphicsPipelineError> {
+        std::thread::LocalKey::with(
+            &TMP_ARENA,
+            |arena| {
+                let tmp_alloc = arena.guard();
+                MeshPipeline::new(
                     self.clone(),
                     attributes,
                     pipeline_layout.clone(),
@@ -1309,7 +1341,7 @@ impl Device {
                     .allocation_size(size)
                     .memory_type_index(selected_index),
                 cb,
-            ) }.describe_err("failed to allocate `VkDeviceMemory`"))?,
+            ) }.describe_err("`vkAllocateMemory` failed"))?,
             offset: 0,
             size,
             memory_type_index: selected_index,

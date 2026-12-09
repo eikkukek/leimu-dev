@@ -102,7 +102,7 @@ title = "texture_compression_astc_ldr"
 doc = ["Specifies whether all of the ASTC LDR compressed texture formats are supported."]
 [[vk_10.features]]
 title = "texture_compression_bc"
-doc = ["Specifies whether all of the BC compressed texture [`formats`][1] are supported."]
+doc = ["Specifies whether all of the BC compressed texture formats are supported."]
 [[vk_10.features]]
 title = "occlusion_query_precise"
 doc = ["Specifies whether occlusion queries returning actual sample counts are supported."]
@@ -990,7 +990,7 @@ extension.functions.get_fns = "get_mesh_shader_fn"
 extension.functions.fns.All = []
 extension.features = "vk::PhysicalDeviceMeshShaderFeaturesEXT"
 extension.vk_properties = "vk::PhysicalDeviceMeshShaderPropertiesEXT"
-extensions.property_fields = [
+extension.property_fields = [
   "max_task_work_group_total_count: u32",
   "max_task_work_group_count: [u32; 3usize]",
   "max_task_work_group_invocations: u32",
@@ -1020,6 +1020,124 @@ extensions.property_fields = [
   "prefers_compact_vertex_output: bool",
   "prefers_compact_primitive_output: bool",
 ]
+extension.property_docs = [
+ 
+  "The maximum number of local workgroups that **can** be launched for a task shader by a\n",
+  "mesh tasks drawing command.",
+ 
+  "The maximum number of local workgroups that **can** be launched for a task shader in each\n",
+  "dimension by a mesh tasks drawing command.",
+ 
+  "The maximum size of a local workgroup for a task shader in each dimension.",
+ 
+  "The maximum total storage size, in bytes, available for variables declared with the\n",
+  "`TaskPayloadWorkgroupEXT` storage class in shader modules in the task shader stage.",
+ 
+  "The maximum total storage size, in bytes, available for variables declared with the\n",
+  "`Workgroup` storage class in shader modules in the task shader stage.",
+ 
+  "The maximum total storage size, in bytes, available for variables that are declared with\n",
+  "the `TaskPayloadWorkgroupEXT` or `Workgroup` storage class, in shader modules in the task shader stage.",
+ 
+  "The maximum number of local workgroups that **can** be launched for a mesh shader, either\n",
+  "directly by a mesh tasks drawing command, or emitted by a single task shader workgroup.",
+ 
+  "The maximum number of local workgroups that **can** be launched for a mesh shader in each dimension,\n",
+  "either directly by a mesh tasks drawing command, or emitted by a single task shader workgroup.",
+ 
+  "The maximum total number of mesh shader invocations in a single local workgroup. The product of\n",
+  "the x, y, and z sizes, as specified by the `LocalSize` or `LocalSizeId` execution mode in shader modules\n",
+  "or by the object decorated by the `WorkgroupSize` decoration, must be less than or equal to this limit.",
+ 
+  "The maximum size of a local workgroup for a mesh shader in each dimension. These three values represent\n",
+  "the maximum local workgroup size in the X, Y, and Z dimensions, respectively. The x, y, and z sizes, as\n",
+  "specified by the `LocalSize` or `LocalSizeId` execution mode or by the object decorated by the `WorkgroupSize`\n",
+  "decoration in shader modules, must be less than or equal to the corresponding limit.",
+ 
+  "The maximum total storage size, in bytes, available for variables declared with the `Workgroup` storage class in\n",
+  "shader modules in the mesh shader stage.",
+
+  "The maximum total storage size, in bytes, available for variables that are declared with the\n",
+  "`TaskPayloadWorkgroupEXT` or `Workgroup` storage class in shader modules in the mesh shader stage.",
+
+  "the maximum total storage size, in bytes, available for variables that are declared with the\n",
+  "`TaskPayloadWorkgroupEXT` or `Workgroup` storage class in shader modules in the mesh shader stage.",
+
+  "The maximum total storage size, in bytes, available for output variables in shader modules in the mesh shader stage,\n",
+  "according to the formula in [Mesh Shader Output].\n",
+  "\n",
+  "[Mesh Shader Output]: https://docs.vulkan.org/spec/latest/chapters/VK_NV_mesh_shader/mesh.html#mesh-output",
+
+  "The maximum total storage size, in bytes, available for variables that are declared with the `TaskPayloadWorkgroupEXT`\n",
+  "storage class, or output variables in shader modules in the mesh shader stage, according to the formula in\n",
+  "[Mesh Shader Output.]\n",
+  "\n",
+  "[Mesh Shader Output]: https://docs.vulkan.org/spec/latest/chapters/VK_NV_mesh_shader/mesh.html#mesh-output",
+
+  "The maximum number of components of output variables which **can** be output from the mesh shader stage.",
+ 
+  "The maximum number of vertices which **can** be emitted by a single mesh shader workgroup.",
+
+  "The maximum number of primitives which can be emitted by a single mesh shader workgroup.",
+
+  "One greater than the maximum layer index that can be output from the mesh shader stage.",
+
+  "One greater than the maximum view index that can be used by any mesh shader.",
+
+  "The granularity of vertex allocation. The number of output vertices allocated for the mesh shader stage is padded\n",
+  "to a multiple of this number.",
+
+  "The granularity of primitive allocation. The number of output primitives allocated for the mesh shader stage is\n",
+  "padded to a multiple of this number.",
+
+  "The maximum number of task shader invocations in a single workgroup that is preferred by the implementation for\n",
+  "optimal performance.",
+
+  "The maximum number of mesh shader invocations in a single workgroup that is preferred by the implementation for\n",
+  "optimal performance.optimal performance.",
+
+  "Specifies whether writes to the vertex output array in a mesh shader yield best performance when the\n",
+  "array index matches `LocalInvocationIndex`.",
+
+  "Specifies whether writes to the primitive output array in a mesh shader yield best performance when the array index\n",
+  "matches LocalInvocationIndex.",
+
+  "Specifies whether output vertices should be compacted after custom culling in the mesh shader for best performance,\n",
+  "otherwise keeping the vertices at their original location may be better.",
+
+  "Specifies whether output primitives should be compacted after custom culling in the mesh shader for best performance,\n",
+  "otherwise the use of `CullPrimitiveEXT` may be better."
+]
+extension.property_mappings = [
+  "max_task_work_group_total_count",
+  "max_task_work_group_count",
+  "max_task_work_group_invocations",
+  "max_task_work_group_size",
+  "max_task_payload_size",
+  "max_task_shared_memory_size",
+  "max_task_payload_and_shared_memory_size",
+  "max_mesh_work_group_total_count",
+  "max_mesh_work_group_count",
+  "max_mesh_work_group_invocations",
+  "max_mesh_work_group_size",
+  "max_mesh_shared_memory_size",
+  "max_mesh_payload_and_shared_memory_size",
+  "max_mesh_output_memory_size",
+  "max_mesh_payload_and_output_memory_size",
+  "max_mesh_output_components",
+  "max_mesh_output_vertices",
+  "max_mesh_output_primitives",
+  "max_mesh_output_layers",
+  "max_mesh_multiview_view_count",
+  "mesh_output_per_vertex_granularity",
+  "mesh_output_per_primitive_granularity",
+  "max_preferred_task_work_group_invocations",
+  "max_preferred_mesh_work_group_invocations",
+  "prefers_local_invocation_vertex_output",
+  "prefers_local_invocation_primitive_output",
+  "prefers_compact_vertex_output",
+  "prefers_compact_primitive_output",
+]
 [[vk_ext.features]]
 doc = [
   "Allows the use of task shaders when [`mesh_shader`] is enabled.",
@@ -1032,7 +1150,7 @@ doc = [
   "Allows [multiview rendering] when using [mesh shaders]",
   "",
   "[mesh shaders]: mesh_shader",
-  "[multiview rendering]: vk_12::multiview",
+  "[multiview rendering]: vk_11::multiview",
 ]
 title = "multiview_mesh_shader"
 extension.path = "tuhka::ext::mesh_shader::NAME"
@@ -1049,13 +1167,13 @@ extension.path = "tuhka::ext::mesh_shader::NAME"
 extension.features = "vk::PhysicalDeviceMeshShaderFeaturesEXT"
 [[vk_ext.features]]
 doc = [
-  "Allows the use of the [`MeshPrimitivesGeneratedEXT`] query type and",
-  "the [`TASK_SHADER_INVOCATIONS_EXT`] and [`MESH_SHADER_INVOCATIONS_EXT`]",
+  "Allows the use of the [`MeshPrimitivesGenerated`] query type and",
+  "the [`TASK_SHADER_INVOCATIONS`] and [`MESH_SHADER_INVOCATIONS`]",
   "pipeline statistics query types",
   "",
-  "[`MeshPrimitivesGeneratedEXT`]: QueryType::MeshPrimitivesGeneratedEXT",
-  "[`TASK_SHADER_INVOCATIONS_EXT`]: PipelineStatisticsQueryType::TASK_SHADER_INVOCATIONS_EXT",
-  "[`MESH_SHADER_INVOCATIONS_EXT`]: PipelineStatisticsQueryType::MESH_SHADER_INVOCATIONS_EXT",
+  "[`MeshPrimitivesGenerated`]: QueryType::MeshPrimitivesGenerated",
+  "[`TASK_SHADER_INVOCATIONS`]: PipelineStatisticQueryType::TASK_SHADER_INVOCATIONS",
+  "[`MESH_SHADER_INVOCATIONS`]: PipelineStatisticQueryType::MESH_SHADER_INVOCATIONS",
 ]
 title = "mesh_shader_queries"
 extension.path = "tuhka::ext::mesh_shader::NAME"

@@ -117,9 +117,33 @@ impl ShaderModule {
         let mut atomic_inst_ptr_types = SmallVec::new();
         let mut non_uniform_rotate = SmallVec::<[_; 13]>::new();
         let mut atomic_images = SmallVec::<[_; 13]>::new();
+        let mut parse_err = None;
+        let mut other_err = None;
         module.parse_full_capture_inst(|module, mut inst| {
+            macro_rules! handle_result {
+                ($res:expr) => {
+                    match $res {
+                        Ok(v) => v,
+                        Err(e) => {
+                            parse_err = Some(e);
+                            return;
+                        },
+                    }
+                };
+            }
+            macro_rules! get_result {
+                ($id:expr) => {
+                    match module.get_result($id) {
+                        Some(r) => r,
+                        None => {
+                            parse_err = Some(spirv::ParseError::InvalidIdResult($id));
+                            return;
+                        },
+                    }
+                };
+            }
             if inst.code() == op::Code::CAPABILITY {
-                capabilities.push(op::Capability::parse_one(&mut inst).unwrap());
+                capabilities.push(handle_result!(op::Capability::parse_one(&mut inst)));
                 return
             }
             let code = inst.code();
@@ -142,73 +166,72 @@ impl ShaderModule {
                 | op::Code::ATOMIC_FMAX_EXT
                 | op::Code::ATOMIC_FADD_EXT
             ) {
-                inst.advance(2).ok();
-                let pointer = op::IdRef::parse_one(&mut inst).unwrap();
-                Some(module.get_result(pointer).unwrap())
+                handle_result!(inst.advance(2));
+                let pointer = handle_result!(op::IdRef::parse_one(&mut inst));
+                Some(get_result!(pointer))
             } else if inst.code() == op::Code::ATOMIC_STORE {
-                let pointer = op::IdRef::parse_one(&mut inst).unwrap();
-                Some(module.get_result(pointer).unwrap())
+                let pointer = handle_result!(op::IdRef::parse_one(&mut inst));
+                Some(get_result!(pointer))
             } else {
                 None
             } {
                 assert!(result.code().get_inst_info().has_id_result_type);
-                atomic_inst_ptr_types.push((code, op::IdRef::parse_one(&mut result).unwrap()));
+                atomic_inst_ptr_types.push((code, handle_result!(op::IdRef::parse_one(&mut result))));
                 return
             }
             if code == op::Code::IMAGE_TEXEL_POINTER {
-                inst.advance(2);
-                let mut image = op::IdRef::parse_one(&mut inst).unwrap();
-                let mut result = module.get_result(image).unwrap();
+                handle_result!(inst.advance(2));
+                let mut image = handle_result!(op::IdRef::parse_one(&mut inst));
+                let mut result = get_result!(image);
                 loop {
                     match result.code() {
                         op::Code::VARIABLE => break,
                         op::Code::ACCESS_CHAIN => {
-                            result.advance(2).unwrap();
-                            image = op::IdRef::parse_one(&mut result).unwrap();
-                            result = module
-                                .get_result(image)
-                                .unwrap();
+                            handle_result!(result.advance(2));
+                            image = handle_result!(op::IdRef::parse_one(&mut result));
+                            result = get_result!(image);
                         },
                         op::Code::PTR_ACCESS_CHAIN => {
-                            result.advance(2).unwrap();
-                            image = op::IdRef::parse_one(&mut result).unwrap();
-                            result = module
-                                .get_result(image)
-                                .unwrap();
+                            handle_result!(result.advance(2));
+                            image = handle_result!(op::IdRef::parse_one(&mut result));
+                            result = get_result!(image);
                         },
                         op::Code::LOAD => {
-                            result.advance(2).unwrap();
-                            image = op::IdRef::parse_one(&mut result).unwrap();
-                            result = module
-                                .get_result(image)
-                                .unwrap();
+                            handle_result!(result.advance(2));
+                            image = handle_result!(op::IdRef::parse_one(&mut result));
+                            result = get_result!(image);
                         },
                         op::Code::COPY_OBJECT => {
-                            result.advance(2).unwrap();
-                            image = op::IdRef::parse_one(&mut result).unwrap();
-                            result = module
-                                .get_result(image)
-                                .unwrap()
+                            handle_result!(result.advance(2));
+                            image = handle_result!(op::IdRef::parse_one(&mut result));
+                            result = get_result!(image);
                         },
                         op::Code::COPY_MEMORY => {
-                            result.advance(1).unwrap();
-                            image = op::IdRef::parse_one(&mut result).unwrap();
-                            result = module
-                                .get_result(image)
-                                .unwrap();
+                            handle_result!(result.advance(1));
+                            image = handle_result!(op::IdRef::parse_one(&mut result));
+                            result = get_result!(image);
                         },
-                        x => panic!("invalid `OpImageTexelPointer` `image` operand source instruction `{x}`"),
+                        x => {
+                            other_err = Some(format!(
+                                "invalid `OpImageTexelPointer` `image` operand source instruction `{x}`"
+                            ));
+                        },
                     }
                 }
                 atomic_images.push(image);
                 return
             }
             if code == op::Code::GROUP_NON_UNIFORM_ROTATE_KHR {
-                inst.advance(1).ok();
-                non_uniform_rotate.push(op::IdRef::parse_one(&mut inst).unwrap());
-                return
+                handle_result!(inst.advance(1));
+                non_uniform_rotate.push(handle_result!(op::IdRef::parse_one(&mut inst)));
             }
-        }).unwrap();
+        })?;
+        if let Some(parse_err) = parse_err {
+            Err(parse_err)?
+        }
+        if let Some(other_err) = other_err {
+            Err(ShaderValidationError::ValidationError(other_err))?
+        }
         atomic_images.sort();
         atomic_images.dedup();
         let mut query_args = QueryArgs {
@@ -229,14 +252,13 @@ impl ShaderModule {
         {
             let mut result_type = query_args.module
                 .get_result(type_id)
-                .unwrap();
-            result_type.advance(1).ok();
-            let storage_class = op::StorageClass::parse_one(&mut result_type).unwrap();
+                .ok_or(spirv::ParseError::InvalidIdResult(type_id))?;
+            result_type.advance(1)?;
+            let storage_class = op::StorageClass::parse_one(&mut result_type)?;
+            let type_id = op::IdRef::parse_one(&mut result_type)?;
             let mut ty = query_args.module
-                .get_result(op::IdRef::parse_one(&mut result_type).unwrap())
-                .unwrap();
-            if storage_class == op::StorageClass::IMAGE {
-            }
+                .get_result(type_id)
+                .ok_or(spirv::ParseError::InvalidIdResult(type_id))?;
             if !matches!(code, op::Code::ATOMIC_FADD_EXT | op::Code::ATOMIC_FMAX_EXT | op::Code::ATOMIC_FMIN_EXT) {
                 continue;
             }
@@ -251,8 +273,8 @@ impl ShaderModule {
                         "the atomic operation `{code}` is not supported for floating-point values",
                     ))?
                 }
-                ty.advance(1).ok();
-                let width = ty.read().unwrap();
+                ty.advance(1)?;
+                let width = ty.read()?;
                 if width == 16 {
                     Err("atomic operations on 16-bit floating-point memory are not supported"
                         .to_string()
@@ -325,9 +347,9 @@ impl ShaderModule {
             for id_ref in non_uniform_rotate {
                 let mut inst = query_args.module
                     .get_result(id_ref)
-                    .unwrap();
+                    .ok_or(spirv::ParseError::InvalidIdResult(id_ref))?;
                 // skip to `ClusterSize` operand
-                inst.advance(5).ok();
+                inst.advance(5)?;
                 if inst.read().is_ok() {
                     Err(
                         format!(
@@ -345,7 +367,10 @@ impl ShaderModule {
             device.use_allocation_callbacks(|allocator| {
                 device.functions()
                     .create_shader_module(&create_info, allocator)
-            }).map_err(ShaderValidationError::VulkanError)
+            }).map_err(|err| VulkanError {
+                function: "vkCreateShaderModule",
+                err,
+            })
         }?;
         let mut inner = NonNull::dangling();
         let mut tag_ptr = None;

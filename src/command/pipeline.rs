@@ -82,7 +82,7 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
     ///     - the number of resources in `resources` **must** be equal to the number of resources in
     ///       the binding.
     #[inline]
-    pub fn push_resource_binding(
+    pub fn push_descriptor_binding(
         &mut self,
         set: u32,
         binding: u32,
@@ -137,7 +137,7 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
                     .queue().family_index();
                 let cache = self.commands.command_buffer_mut()
                     .state_cache.as_mut().unwrap();
-                let stage = binding.exec_model.into();
+                let stage = binding.execution_model.into();
                 let access = if binding.ty == DescriptorType::UniformBuffer {
                     vk::AccessFlags2::SHADER_READ
                 } else {
@@ -215,6 +215,14 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
     }
 
     /// Binds descriptor sets to the command buffer.
+    ///
+    /// # Valid usage
+    /// - A pipeline **must** be currently bound.
+    /// - For each [`DescriptorSet`] in `sets`:
+    ///     - the set **must** have been allocated using the current pipeline's
+    ///       [`PipelineLayout`], and
+    ///     - the calculated set index from `first_set` + the index of the set within `sets`
+    ///       **must** be equal to [`DescriptorSet::set_index`].
     pub fn bind_descriptor_sets(
         &mut self,
         first_set: u32,
@@ -265,6 +273,76 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
                     self.commands.bind_point(),
                     layout.handle(),
                     first_set, &handles, &[]
+                );
+        }
+        Ok(())
+    }
+   
+    /// Updates the values of push constants.
+    ///
+    /// # Valid usage
+    /// - A pipeline **must** be currently bound.
+    /// - `offset` **must** be a multiple of `4`.
+    /// - `values.len()` **must** be multiple of `4` and it **must** not be zero.
+    /// - `offset + values.len()` **must** be less than [`max_push_constants_size`].
+    ///
+    /// [`max_push_constants_size`]: GpuLimits::max_push_constants_size
+    pub fn push_constants(
+        &self,
+        offset: u32,
+        values: &[u8],
+    ) -> Result<(), Error> {
+        let layout = self.commands
+            .pipeline_layout()
+            .ok_or_else(|| err!("no pipeline bound"))?
+            .clone();
+        if !offset.is_multiple_of(4) {
+            Err(err!(
+                "`offset` is not a multiple of `4`",
+            ))?
+        }
+        if !values.len().is_multiple_of(4) {
+            Err(err!(
+                "`bytes.len()` is not a multiple of `4`",
+            ))?
+        }
+        if values.is_empty() {
+            Err(err!(
+                "`bytes.len()` is zero"
+            ))?
+        }
+        let command_buffer = self
+            .commands
+            .command_buffer();
+        let max_size = command_buffer
+            .device()
+            .gpu_info()
+            .limits
+            .max_push_constants_size();
+        if offset + values.len() as u32 > max_size {
+            Err(err!(
+                "`offset + bytes.len()` is greater than `max_push_constant_size` {max_size}",
+            ))?
+        }
+        let byte_end = offset + values.len() as u32;
+        let mut stage_flags = vk::ShaderStageFlags::empty();
+        for pc in layout.push_constant_ranges() {
+            if offset < pc.offset + pc.size &&
+                pc.offset < byte_end
+            {
+                stage_flags |= pc.execution_model.into();
+            }
+        }
+        unsafe {
+            command_buffer
+                .device()
+                .functions()
+                .cmd_push_constants(
+                    command_buffer.handle(),
+                    layout.handle(),
+                    stage_flags,
+                    offset,
+                    values,
                 );
         }
         Ok(())

@@ -186,8 +186,8 @@ pub struct ImageAttributes<T, V> {
     ///
     /// # Valid usage
     /// - At least one usage **must** be specified.
-    /// - If this bitmask contains any of [`COLOR_ATTACHMENT`][1], [`DEPTH_STENCIL_ATTACHMENT`][2] or
-    ///   [`INPUT_ATTACHMENT`][3], then [`extent`][4] width **must** be less than or equal to
+    /// - If this bitmask contains any of [`COLOR_ATTACHMENT`][1] or [`DEPTH_STENCIL_ATTACHMENT`][2]
+    ///   then [`extent`][4] width **must** be less than or equal to
     ///   [`max_framebuffer_width`][5] and height **must** be less than or equal to
     ///   [`max_framebuffer_height`][6].
     /// - If the bitmask contains the [`STORAGE`][7] and if the
@@ -198,7 +198,6 @@ pub struct ImageAttributes<T, V> {
     ///
     /// [1]: ImageUsages::COLOR_ATTACHMENT
     /// [2]: ImageUsages::DEPTH_STENCIL_ATTACHMENT
-    /// [3]: ImageUsages::INPUT_ATTACHMENT
     /// [4]: Self::extent
     /// [5]: GpuLimits::max_framebuffer_width
     /// [6]: GpuLimits::max_framebuffer_height
@@ -212,8 +211,8 @@ pub struct ImageAttributes<T, V> {
     /// # Valid usage
     /// - If this bitmask is `Some`, at least one usage **must** be specified.
     /// - If this bitmask is `Some` and
-    ///     - if the bitmask contains any of [`COLOR_ATTACHMENT`][1],
-    ///       [`DEPTH_STENCIL_ATTACHMENT`][2] or [`INPUT_ATTACHMENT`][3] bits then [`extent`][4] width
+    ///     - if the bitmask contains any of [`COLOR_ATTACHMENT`][1] or
+    ///       [`DEPTH_STENCIL_ATTACHMENT`][2] then [`extent`][4] width
     ///       **must** be less than or equal to [`max_framebuffer_width`][5] and height **must** be
     ///       less than or equal to [`max_framebuffer_height`][6] or,
     ///     - if the bitmask contains the [`STORAGE`][7] and if the
@@ -224,7 +223,6 @@ pub struct ImageAttributes<T, V> {
     ///
     /// [1]: ImageUsages::COLOR_ATTACHMENT
     /// [2]: ImageUsages::DEPTH_STENCIL_ATTACHMENT
-    /// [3]: ImageUsages::INPUT_ATTACHMENT
     /// [4]: Self::extent
     /// [5]: GpuLimits::max_framebuffer_width
     /// [6]: GpuLimits::max_framebuffer_height
@@ -364,6 +362,7 @@ pub struct ImageViewAttributes<T> {
     /// [`Cube`]: ImageViewDim::Cube
     /// [`CubeArray`]: ImageViewDim::CubeArray
     /// [`REINTERPRET_TEXEL_BLOCKS`]: ImageViewCompatibility::REINTERPRET_TEXEL_BLOCKS
+    /// [`DIM3_SLICE_AS_ARRAY`]: ImageViewCompatibility::DIM3_SLICE_AS_ARRAY
     pub dimensions: ImageViewDim,
     /// Specifies the range of image aspects/levels/layers this view spans.
     ///

@@ -16,7 +16,7 @@ super::make_state! {
     /// # Valid usage
     /// - If a state is dynamic, its [dynamic state] **must** be [supported].
     ///
-    /// [dynamic state]: PipelineStateObject::KIND
+    /// [dynamic state]: DynamicState
     /// [supported]: Device::is_enum_supported
     #[derive(Clone, Default)]
     pub struct VertexPipelineState<'a> {
@@ -147,12 +147,12 @@ impl VertexPipeline {
         pipeline_layout: PipelineLayout,
         cache: Option<PipelineCache>,
         tmp_alloc: &impl Allocator,
-    ) -> Result<Self, VertexPipelineError> {
+    ) -> Result<Self, GraphicsPipelineError> {
         let PipelineLayoutTypeInner::Vertex { vertex, fragment } = pipeline_layout
             .ty()
             .inner()
         else {
-            return Err(VertexPipelineError::MismatchedPipelineLayoutType);
+            return Err(GraphicsPipelineError::MismatchedPipelineLayoutType);
         };
         let mut specialization_map_entries = FixedVec32::<
             Box<[vk::SpecializationMapEntry], _>, _
@@ -165,6 +165,10 @@ impl VertexPipeline {
             tmp_alloc
         ).unwrap();
         let mut specialization_infos = FixedVec32::<vk::SpecializationInfo, _>::with_capacity_in(
+            2,
+            tmp_alloc,
+        ).unwrap();
+        let mut required_subgroup_size = FixedVec32::with_capacity_in(
             2,
             tmp_alloc,
         ).unwrap();
@@ -203,28 +207,52 @@ impl VertexPipeline {
                 .data(bytemuck::cast_slice(unsafe { &*spec_data }))
             );
             let mut flags = vk::PipelineShaderStageCreateFlags::empty();
+            let mut info = vk::PipelineShaderStageCreateInfo::default()
+                .flags(flags)
+                .stage(stage.entry_point().execution_model.into())
+                .module(stage.module().handle())
+                .name(stage.entry_point().name)
+                // SAFETY: `FixedVec` doesn't reallocate
+                .specialization_info(Some(unsafe { &*specialization_info }));
             if let Some(attr) = attr {
                 match attr.subgroup_size_control {
                     None => {},
                     Some(ShaderSubgroupSizeControl::Varying) => {
                         if !device.is_feature_enabled(vk_13::subgroup_size_control::NAME) {
-                            Err(VertexPipelineError::ShaderSubgroupSizeControlWithoutFeature)?
+                            Err(GraphicsPipelineError::ShaderSubgroupSizeControlWithoutFeature)?
                         }
                         flags |= vk::PipelineShaderStageCreateFlags::ALLOW_VARYING_SUBGROUP_SIZE;
                     },
-                    Some(ShaderSubgroupSizeControl::Required { .. }) => {
-                        Err(VertexPipelineError::UnsupportedRequiredSubgroupSize)?
+                    Some(ShaderSubgroupSizeControl::Required { subgroup_size }) => {
+                        let props = device
+                            .get_feature(vk_13::subgroup_size_control::NAME)
+                            .ok_or(GraphicsPipelineError::ShaderSubgroupSizeControlWithoutFeature)?;
+                        if !props.required_subgroup_size_stages
+                            .contains(stage.entry_point().execution_model.into())
+                        {
+                            Err(GraphicsPipelineError::UnsupportedRequiredSubgroupSize {
+                                execution_model: stage.entry_point().execution_model,
+                            })?
+                        }
+                        if !(props.min_subgroup_size..=props.max_subgroup_size)
+                            .contains(&subgroup_size)
+                        {
+                            Err(GraphicsPipelineError::InvalidRequiredRequiredSubgroupSize {
+                                required_size: subgroup_size,
+                                min_size: props.min_subgroup_size,
+                                max_size: props.max_subgroup_size
+                            })?
+                        }
+                        let required: *mut _ = required_subgroup_size.push_mut(
+                            vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo::default()
+                                .required_subgroup_size(subgroup_size)
+                        );
+                        // SAFETY: `FixedVec` doesn't reallocate
+                        info = info.push_next(unsafe { &mut *required });
                     },
                 }
             } 
-            shader_stage_infos.push(vk::PipelineShaderStageCreateInfo::default()
-                .flags(flags)
-                .stage(stage.entry_point().exec_model.into())
-                .module(stage.module().handle())
-                .name(stage.entry_point().name)
-                // SAFETY: `FixedVec` doesn't reallocate
-                .specialization_info(Some(unsafe { &*specialization_info }))
-            );
+            shader_stage_infos.push(info);
         }
         let mut vk_dynamic_states = FixedVec32::with_capacity_in(
             DynamicState::VARIANT_COUNT as u32 + 2,
@@ -258,7 +286,7 @@ impl VertexPipeline {
                     initial_state.$state.0.check_validity(
                         &device,
                         &mut ctx,
-                    ).map_err(|err| VertexPipelineError::StateValidationFailed(
+                    ).map_err(|err| GraphicsPipelineError::StateValidationFailed(
                         initial_state.$state.0.kind(),
                         err,
                     ))?;
@@ -270,7 +298,7 @@ impl VertexPipeline {
                 } else {
                     let kind = initial_state.$state.0.kind();
                     if !device.is_enum_supported(kind) {
-                        Err(VertexPipelineError::DynamicStateNotSupported {
+                        Err(GraphicsPipelineError::DynamicStateNotSupported {
                             kind,
                         })?
                     }
@@ -396,10 +424,10 @@ impl VertexPipeline {
         });
         if let Some(min_sample_shading) = attributes.min_sample_shading {
             if !device.is_feature_enabled(vk_10::sample_rate_shading::NAME) {
-                Err(VertexPipelineError::SampleRateShadingNotEnabled)?
+                Err(GraphicsPipelineError::SampleRateShadingNotEnabled)?
             }
             if !(0.0..=1.0).contains(&min_sample_shading) {
-                Err(VertexPipelineError::MinSampleShadingNotInRange(min_sample_shading))?
+                Err(GraphicsPipelineError::MinSampleShadingNotInRange(min_sample_shading))?
             }
             multisample_state.sample_shading_enable = vk::TRUE;
             multisample_state.min_sample_shading = min_sample_shading;
@@ -506,14 +534,14 @@ impl VertexPipeline {
                 .aspects()
                 .contains(ImageAspects::DEPTH)
         {
-            Err(VertexPipelineError::InvalidDepthFormat(attributes.render_formats.depth))?
+            Err(GraphicsPipelineError::InvalidDepthFormat(attributes.render_formats.depth))?
         }
         if attributes.render_formats.stencil != Format::Undefined &&
             !attributes.render_formats.stencil
                 .aspects()
-                .contains(ImageAspects::DEPTH)
+                .contains(ImageAspects::STENCIL)
         {
-            Err(VertexPipelineError::InvalidStencilFormat(attributes.render_formats.stencil))?
+            Err(GraphicsPipelineError::InvalidStencilFormat(attributes.render_formats.stencil))?
         }
         let mut rendering_create_info = vk::PipelineRenderingCreateInfo::default()
             .view_mask(attributes.render_formats.view_mask.map_or(0, |m| m.get()))
@@ -552,10 +580,12 @@ impl VertexPipeline {
                         cb,
                         slice::from_mut(&mut handle),
                     )
-            }).map_err(VertexPipelineError::VulkanError)
-        }?;
+            }).map_err(|err| VulkanError {
+                function: "vkCreateGraphicsPipelines",
+                err,
+            })?
+        };
         let deny_non_zero_instance = ctx.deny_non_zero_first_instance;
-        drop(ctx);
         drop(shader_stage_infos);
         Ok(Self { inner: Inner {
             device,

@@ -17,7 +17,8 @@ use sync::{Arc, Mutex};
 
 pub use vk::ColorSpaceKHR as ColorSpace;
 
-/// A swapchain image view acquired in the closure passed to [`Swapchain::present`].
+/// A swapchain image view acquired by [`Swapchain::acquire_next_image`], which is presented to the
+/// [`Surface`] of the swapchain when it is dropped.
 pub struct SwapchainImageView<'a, 'b> {
     view: ImageView,
     image_index: u32,
@@ -90,7 +91,7 @@ impl Fence {
                         &vk::FenceCreateInfo::default(),
                         cb,
                     )
-            }).expect("failed to create `VkFence`"),
+            }).expect("`vkCreateFence` failed"),
             device,
         } 
     }
@@ -180,7 +181,7 @@ impl Drop for Inner<'_> {
     }
 }
 
-/// Specifies parameters for [`Swapchain::configure`].
+/// Specifies parameters for [`Swapchain::update`].
 pub struct PresentParameters<'a> {
     /// The current width of the window [surface] is created for.
     ///
@@ -453,7 +454,7 @@ impl<'a> Swapchain<'a> {
             .old_swapchain(old_swapchain);
         let handle = self.device().use_allocation_callbacks(|cb| unsafe { swapchain_functions
             .create_swapchain(&create_info, cb)
-        }.describe_err("failed to create `VkSwapchain`"))?;
+        }.describe_err("`vkCreateSwapchainKHR` failed"))?;
         if !old_swapchain.is_null() {
             let semaphores = lock.command_buffers
                 [0..old_image_count as usize]
@@ -484,7 +485,7 @@ impl<'a> Swapchain<'a> {
         let image_handles = unsafe {
             let len = swapchain_functions
                 .get_swapchain_images_len(handle)
-                .describe_err("failed to create swapchain images")?.0;
+                .describe_err("`vkGetGetSwapchainImagesKHR` failed")?.0;
             let mut images = Vec32::with_exact_capacity(len);
             images.set_len(len);
             swapchain_functions.get_swapchain_images(handle, &mut images).unwrap();
@@ -542,7 +543,8 @@ impl<'a> Swapchain<'a> {
     /// Acquires the next image in the swapchain.
     ///
     /// # Valid usage
-    /// - The swapchain **must** have been configured with [`configure`][Self::configure].
+    /// - The swapchain **must** have been updated at least once with
+    ///   [`Self::update`].
     pub fn acquire_next_image<'b>(
         &'b self,
         timeout: Duration,
@@ -689,7 +691,7 @@ impl<'a> Swapchain<'a> {
         let lock = &mut *lock;
         let command_buffer = &mut lock
             .command_buffers[image_index as usize];
-        let mut recorder = command_buffer.start_recording(timeout)?;
+        let mut recorder = command_buffer.record(timeout)?;
         recorder.transition_image_state(
             view,
             ImageState {
@@ -707,7 +709,7 @@ impl<'a> Swapchain<'a> {
             .unwrap()
             .get(device);
         let wait_semaphore = &[command_buffer.get_binary_semaphore().unwrap()];
-        lock.old_swapchains.retain_mut(|sc| unsafe {
+        lock.old_swapchains.retain_mut(|sc| {
             if sc.frame_counter >= sc.image_count {
                 device.use_allocation_callbacks(|cb| unsafe {
                     swapchain_functions.destroy_swapchain(sc.swapchain, cb);

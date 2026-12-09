@@ -72,6 +72,8 @@ pub enum PoolAllocationResult {
 }
 
 impl PoolAllocationResult {
+    /// Turns `self` into a [`Result`] that's `Ok` only if a descriptor set was successfully
+    /// allocated.
     #[inline]
     pub fn result(self) -> Result<DescriptorSet, Error> {
         match self {
@@ -314,6 +316,11 @@ impl DescriptorPool {
                 "no set `{}` in `pipeline_layout",
                 attributes.set,
             ))?;
+        if pipeline_layout.push_descriptor_sets()[attributes.set as usize] {
+            Err(err!(
+                "`set` is a push descriptor set",
+            ))?
+        }
         let pool = self.handle();
         let mut buffer_count = 0;
         let mut sampler_count = 0;
@@ -440,7 +447,7 @@ impl DescriptorPool {
                             view: image_sampler.image_view.clone(),
                             layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
                             access: vk::AccessFlags2::SHADER_SAMPLED_READ,
-                            stage: resource.exec_model.into(),
+                            stage: resource.execution_model.into(),
                         });
                         if !image_sampler.image_view
                             .image()
@@ -492,7 +499,7 @@ impl DescriptorPool {
                             view: view.clone(),
                             layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
                             access: vk::AccessFlags2::SHADER_SAMPLED_READ,
-                            stage: resource.exec_model.into(),
+                            stage: resource.execution_model.into(),
                         });
                         if !view
                             .image()
@@ -587,7 +594,7 @@ impl DescriptorPool {
                             access:
                                 vk::AccessFlags2::SHADER_STORAGE_READ
                                 | vk::AccessFlags2::SHADER_STORAGE_WRITE,
-                            stage: resource.exec_model.into(),
+                            stage: resource.execution_model.into(),
                         });
                         if !view
                             .image()
@@ -639,7 +646,7 @@ impl DescriptorPool {
                         buffers.push(BufferResource {
                             buffer: buf.buffer.clone(),
                             access: vk::AccessFlags2::UNIFORM_READ,
-                            stage: resource.exec_model.into(),
+                            stage: resource.execution_model.into(),
                         });
                         if !buf.buffer
                             .usage()
@@ -709,7 +716,7 @@ impl DescriptorPool {
                             access:
                                 vk::AccessFlags2::SHADER_STORAGE_READ
                                 | vk::AccessFlags2::SHADER_STORAGE_WRITE,
-                            stage: resource.exec_model.into(),
+                            stage: resource.execution_model.into(),
                         });
                         if !buf.buffer
                             .usage()

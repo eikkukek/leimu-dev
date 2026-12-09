@@ -111,6 +111,8 @@ pub struct ImageSamplerBinding<'a> {
 ///
 /// # Valid usage
 /// - The length of [`data`] **must** be a multiple of `4`.
+///
+/// [`data`]: Self::data
 #[derive(Clone, Copy)]
 pub struct InlineUniformBlockBinding<'a> {
     /// The data used to update the binding.
@@ -136,11 +138,11 @@ pub enum BindingResources<'a>
     ///
     /// # Applicable descriptor types
     /// - [`SampledImage`]
-    /// - [`StorageImage``]
+    /// - [`StorageImage`]
     ///
     /// [image bindings]: ImageView
     /// [`SampledImage`]: DescriptorType::SampledImage
-    /// [`StorageImage``]: DescriptorType::StorageImage
+    /// [`StorageImage`]: DescriptorType::StorageImage
     Image(&'a [&'a ImageView]),
     /// Specifies a set of [sampler bindings].
     ///

@@ -1,4 +1,7 @@
 mod cube;
+mod mesh;
+mod svolume;
+//mod dust;
 
 use std::collections::{HashMap, hash_map::Entry};
 
@@ -22,8 +25,34 @@ use winit::window;
 
 use glam::camera::lh;
 
+static DIR_LIGHT_EXTENT: leimu::ImageExtent = leimu::ImageExtent::new(
+    1000, 1000, 1
+);
+
 fn duration_secs_f32(secs: f32) -> std::time::Duration {
     std::time::Duration::from_secs_f32(secs)
+}
+
+fn array_from_fn_result<T, const N: usize, E>(
+    f: impl FnMut(usize) -> Result<T, E>
+) -> Result<[T; N], E>
+{
+    let res: [_; N] = array::from_fn(f);
+    let mut uninit: [_; N] = array::from_fn(|_| core::mem::MaybeUninit::uninit());
+    for (i, res) in res.into_iter().enumerate() {
+        match res {
+            Ok(val) => { uninit[i].write(val); },
+            Err(err) => {
+                for v in &mut uninit[0..i] {
+                    unsafe {
+                        v.assume_init_drop();
+                    }
+                }
+                Err(err)?
+            },
+        }
+    }
+    Ok(array::from_fn(|i| unsafe { uninit[i].assume_init_read() }))
 }
 
 fn main() -> Result<(), leimu::AnyError> {
@@ -55,10 +84,10 @@ fn main() -> Result<(), leimu::AnyError> {
         let suitable_gpus = instance
             .find_suitable_gpus(leimu::DeviceAttributes {
                 required_features: leimu::Features::from_iter([
-                    leimu::vk_khr::swapchain::require(),
                     leimu::vk_10::sampler_anisotropy::require(),
                     leimu::vk_14::push_descriptor::require(),
-                    leimu::vk_14::index_type_uint8::require(),
+                    leimu::vk_khr::swapchain::require(),
+                    leimu::vk_ext::mesh_shader::require(),
                 ]),
             })?;
         let gpu = suitable_gpus.gpus()
@@ -76,22 +105,28 @@ fn main() -> Result<(), leimu::AnyError> {
             }],
             [],
         )?;
+        let vertex_stage = device.create_shader_module(
+            leimu::ShaderModuleAttributes {
+                tag: None,
+                spirv: include_spirv!("../object/vert.spv"),
+            },
+            None
+        )?.create_stage(leimu::ShaderStageAttributes
+            ::from_entry_point(leimu::EntryPoint::vertex("main")))?;
+        /*
+        let mesh = mesh::Mesh::new(
+            &cube::VERTICES,
+            &cube::INDICES
+        )?;*/
         let pipeline_layout = device.create_pipeline_layout(
             leimu::PipelineLayoutAttributes {
                 tag: Some("graphics layout"),
                 ty: leimu::PipelineLayoutType::vertex(
-                    device.create_shader_module(
+                    &vertex_stage,
+                    Some(&device.create_shader_module(
                         leimu::ShaderModuleAttributes {
                             tag: None,
-                            spirv: include_spirv!("../vert.spv"),
-                        },
-                        None
-                    )?.create_stage(leimu::ShaderStageAttributes
-                        ::from_entry_point(leimu::EntryPoint::vertex("main")))?,
-                    Some(device.create_shader_module(
-                        leimu::ShaderModuleAttributes {
-                            tag: None,
-                            spirv: include_spirv!("../frag.spv")
+                            spirv: include_spirv!("../object/frag.spv")
                         },
                         None
                     )?.create_stage(leimu::ShaderStageAttributes
@@ -101,6 +136,7 @@ fn main() -> Result<(), leimu::AnyError> {
                 set_attributes: &[leimu::DescriptorSetLayoutAttributes {
                     set: 0,
                     push_descriptor: true,
+                    ..Default::default()
                 }],
                 binding_attributes: &[],
             },
@@ -114,9 +150,20 @@ fn main() -> Result<(), leimu::AnyError> {
             device.query_format_features_image(format)
                 .contains(leimu::FormatFeatures::DEPTH_STENCIL_ATTACHMENT)
         }).ok_or_else(|| leimu::Error::new::<leimu::Error>(None, "no suitable depth format found"))?;
+        let depth_stencil_format = [
+            leimu::Format::D32_Sfloat_S8_Uint,
+            leimu::Format::D24_Unorm_S8_Uint,
+            leimu::Format::D16_Unorm_S8_Uint,
+        ].into_iter().find(|&format| {
+            device.query_format_features_image(format)
+                .contains(
+                    leimu::FormatFeatures::DEPTH_STENCIL_ATTACHMENT
+                    | leimu::FormatFeatures::SAMPLED_IMAGE
+                )
+        }).ok_or_else(|| leimu::Error::new::<leimu::Error>(None, "no suitable depth/stencil format found"))?;
         let create_new_pipeline = |
             format: leimu::Format
-        | -> Result<leimu::VertexPipeline, leimu::VertexPipelineError>
+        | -> Result<leimu::VertexPipeline, leimu::GraphicsPipelineError>
         {
             device.create_vertex_pipeline(
                 leimu::VertexPipelineAttributes {
@@ -148,20 +195,20 @@ fn main() -> Result<(), leimu::AnyError> {
                         .vertex_input(
                             pipeline_state::VertexInput {
                                 bindings: leimu::sorted![leimu::VertexInputBindingDescription {
-                                    stride: size_of::<cube::Vertex>() as u32,
+                                    stride: size_of::<mesh::Vertex>() as u32,
                                     ..Default::default()
                                 }],
                                 attributes: leimu::sorted![
                                     leimu::VertexInputAttributeDescription {
                                         location: 0,
                                         format: leimu::Format::R32g32b32_Sfloat,
-                                        offset: offset_of!(cube::Vertex, pos) as u32,
+                                        offset: offset_of!(mesh::Vertex, pos) as u32,
                                         ..Default::default()
                                     },
                                     leimu::VertexInputAttributeDescription {
                                         location: 1,
                                         format: leimu::Format::R32g32_Sfloat,
-                                        offset: offset_of!(cube::Vertex, uv) as u32,
+                                        offset: offset_of!(mesh::Vertex, uv) as u32,
                                         ..Default::default()
                                     },
                                 ]
@@ -189,29 +236,23 @@ fn main() -> Result<(), leimu::AnyError> {
             {
                 return Ok(())
             }
-            let images: [_; 3] = array::from_fn(|_| device.create_image(
-                leimu::ImageAttributes {
-                    format: depth_format,
-                    usage: leimu::ImageUsages::DEPTH_STENCIL_ATTACHMENT,
-                    extent,
-                    ..Default::default()
-                },
-                None
-            ));
-            let mut images = images.into_iter();
-            let views: [_; 3] = array::from_fn(|_| {
-                let image = images.next().unwrap()?;
-                image.create_view(
+            let images: [_; 3] = array_from_fn_result(|_|
+                device.create_image(
+                    leimu::ImageAttributes {
+                        format: depth_format,
+                        usage: leimu::ImageUsages::DEPTH_STENCIL_ATTACHMENT,
+                        extent,
+                        ..Default::default()
+                    },
+                    None
+                )
+            )?;
+            let views: [_; 3] = array_from_fn_result(|i| {
+                images[i].create_view(
                     Default::default(),
                     None
                 )
-            });
-            let mut views = views.into_iter();
-            let views = [
-                views.next().unwrap()?,
-                views.next().unwrap()?,
-                views.next().unwrap()?,
-            ];
+            })?;
             *depth_images = Some(views);
             Ok(())
         };
@@ -229,7 +270,7 @@ fn main() -> Result<(), leimu::AnyError> {
         let mut command_buffer = command_pool
             .allocate_command_buffer()?
             .with_tag("render pass command buffer");
-        let mvp_buffers: [_; 3] = array::from_fn(|_| {
+        let model_buffers: [_; 3] = array_from_fn_result(|_|
             device.create_buffer(
                 leimu::BufferAttributes {
                     tag: None,
@@ -239,13 +280,7 @@ fn main() -> Result<(), leimu::AnyError> {
                 },
                 None
             )
-        });
-        let mut mvp_buffers = mvp_buffers.into_iter();
-        let mvp_buffers = [
-            mvp_buffers.next().unwrap()?,
-            mvp_buffers.next().unwrap()?,
-            mvp_buffers.next().unwrap()?,
-        ];
+        )?;
         let vertex_buffer = device.create_buffer(
             leimu::BufferAttributes {
                 tag: None,
@@ -318,7 +353,7 @@ fn main() -> Result<(), leimu::AnyError> {
         )?;
         let mut staging_cb = command_pool
             .allocate_command_buffer()?;
-        let mut recorder = staging_cb.start_recording(duration_secs_f32(0.0))?;
+        let mut recorder = staging_cb.record(duration_secs_f32(0.0))?;
         recorder.copy_buffer_to_image(
             &ferris_staging,
             &ferris_image,
@@ -383,6 +418,12 @@ fn main() -> Result<(), leimu::AnyError> {
         let mut window_size = window.inner_size();
         let mut update_swapchain = true;
         let mut angle = 0.0;
+        let cube_pos = glam::vec3(0.0, 0.0, 3.0);
+        let camera = lh::view::look_at_mat4(
+            glam::vec3(0.0, 1.0, 0.0),
+            cube_pos,
+            glam::vec3(0.0, 1.0, 0.0)
+        );
         while event_loop.poll().await {
             match event_loop.event() {
                 Event::WindowEvent { event, .. } => match event {
@@ -425,38 +466,19 @@ fn main() -> Result<(), leimu::AnyError> {
                 .elapsed()
                 .as_secs_f32();
             delta_counter = std::time::Instant::now();
-            mvp_buffers[current_frame]
+            model_buffers[current_frame]
                 .map(
                     leimu::MapMode::WriteOnly,
                     std::time::Duration::from_secs_f32(1.0),
                     |mut buf| {
                         let mut mapped = buf
-                            .write_only::<glam::Mat4>(0)?;
-                        let aspect = window_size.width as f32 / window_size.height as f32;
-                        let proj_half_x = 3.0 * aspect;
-                        let proj_half_y = 3.0;
-                        let pos = glam::vec3(0.0, 0.0, 3.0);
+                            .write_only(0)?;
                         let model = glam::Mat4::from_scale_rotation_translation(
                             glam::Vec3::new(1.0, 1.0, 1.0),
                             glam::Quat::from_axis_angle(glam::vec3(0.0, 1.0, 0.0), angle),
-                            pos,
+                            cube_pos,
                         );
-                        let view = lh::view::look_at_mat4(
-                            glam::vec3(0.0, 1.0, 0.0),
-                            pos,
-                            glam::vec3(0.0, 1.0, 0.0)
-                        );
-                        let persp = lh::proj::vulkan::orthographic(
-                            -proj_half_x,
-                            proj_half_x,
-                            -proj_half_y,
-                            proj_half_y,
-                            0.01,
-                            100.0,
-                        );
-                        mapped.write(
-                            persp * view * model
-                        );
+                        mapped.write(model);
                         angle = (angle + delta_time) % TAU;
                         Ok(())
                     }
@@ -476,87 +498,105 @@ fn main() -> Result<(), leimu::AnyError> {
                     continue
                 },
             };
-            let mut recorder = command_buffer.start_recording(
+            let mut recorder = command_buffer.record(
                 leimu::duration_from_secs(1.0),
             )?;
             let extent = swapchain_image.extent();
-            let tmp_alloc = tmp_alloc.guard();
-            let mut pass = recorder.render_pass(
-                leimu::RenderPassAttributes {
-                    tag: Some("clear pass"),
-                    render_area: leimu::RenderArea {
-                        width: extent.width,
-                        height: extent.height,
+            // cube pass
+            {
+                let tmp_alloc = tmp_alloc.guard();
+                let mut pass = recorder.render_pass(
+                    leimu::RenderPassAttributes {
+                        tag: Some("scene pass"),
+                        render_area: leimu::RenderArea {
+                            width: extent.width,
+                            height: extent.height,
+                            ..Default::default()
+                        },
+                        color_attachments: &[leimu::ColorAttachment::new(
+                            &swapchain_image,
+                            None,
+                            leimu::AttachmentLoadOp::Clear,
+                            leimu::AttachmentStoreOp::Store,
+                            Some(leimu::ClearColorValue::F32([
+                                0.1,
+                                0.1,
+                                0.1,
+                                1.0,
+                            ]))
+                        )?],
+                        depth_stencil_attachment: leimu::DepthStencilAttachment::depth(
+                            &depth_images
+                                .as_ref()
+                                .unwrap()
+                                [current_frame],
+                            None,
+                            leimu::AttachmentLoadOp::Clear,
+                            leimu::AttachmentStoreOp::Store,
+                            Some(leimu::ClearDepthStencilValue {
+                                depth: 1.0,
+                                stencil: 0,
+                            }),
+                        )?,
                         ..Default::default()
                     },
-                    color_attachments: &[leimu::ColorAttachment::new(
-                        &swapchain_image,
-                        None,
-                        leimu::AttachmentLoadOp::Clear,
-                        leimu::AttachmentStoreOp::Store,
-                        Some(leimu::ClearColorValue::F32([
-                            0.1,
-                            0.1,
-                            0.1,
-                            1.0,
-                        ]))
-                    )?],
-                    depth_stencil_attachment: leimu::DepthStencilAttachment::depth(
-                        &depth_images
-                            .as_ref()
-                            .unwrap()
-                            [current_frame],
-                        None,
-                        leimu::AttachmentLoadOp::Clear,
-                        leimu::AttachmentStoreOp::Store,
-                        Some(leimu::ClearDepthStencilValue {
-                            depth: 1.0,
-                            stencil: 0,
-                        }),
-                    )?,
-                    ..Default::default()
-                },
-                Some(&tmp_alloc),
-            )?;
-            let pipeline = match graphics_pipelines.entry(swapchain_image.format()) {
-                Entry::Vacant(vac) => {
-                    let &format = vac.key();
-                    vac.insert(create_new_pipeline(format)?)
-                },
-                Entry::Occupied(occ) => {
-                    occ.into_mut()
-                },
-            };
-            pass.bind_vertex_pipeline(pipeline)?;
-            pass.pipeline_commands()
-                .push_resource_binding(
-                    0,
-                    0,
-                    leimu::BindingResources::Buffer(&[leimu::BufferBinding {
-                        buffer: &mvp_buffers[current_frame],
-                        offset: 0,
-                        range: None,
-                    }])
+                    Some(&tmp_alloc),
                 )?;
-            pass.pipeline_commands()
-                .bind_descriptor_sets(
+                let pipeline = match graphics_pipelines.entry(swapchain_image.format()) {
+                    Entry::Vacant(vac) => {
+                        let &format = vac.key();
+                        vac.insert(create_new_pipeline(format)?)
+                    },
+                    Entry::Occupied(occ) => {
+                        occ.into_mut()
+                    },
+                };
+                pass.bind_vertex_pipeline(pipeline)?;
+                let aspect = window_size.width as f32 / window_size.height as f32;
+                let proj_half_x = 3.0 * aspect;
+                let proj_half_y = 3.0;
+                let proj = lh::proj::vulkan::orthographic(
+                    -proj_half_x,
+                    proj_half_x,
+                    -proj_half_y,
+                    proj_half_y,
+                    0.01,
+                    100.0,
+                );
+                pass.pipeline_commands()
+                    .push_descriptor_binding(
+                        0,
+                        0,
+                        leimu::BindingResources::Buffer(&[leimu::BufferBinding {
+                            buffer: &model_buffers[current_frame],
+                            offset: 0,
+                            range: None,
+                        }])
+                    )?;
+                pass.pipeline_commands()
+                    .bind_descriptor_sets(
+                        1,
+                        &[&ferris_descriptor]
+                    )?;
+                pass.pipeline_commands()
+                    .push_constants(
+                        0,
+                        bytemuck::bytes_of(&[camera, proj]),
+                    )?;
+                pass.bind_vertex_buffers(&[leimu::VertexBufferBinding {
+                    binding: 0,
+                    buffer: &vertex_buffer,
+                    offset: 0,
+                    size: None,
+                    stride: None,
+                }])?;
+                pass.bind_index_buffer(&index_buffer, 0, leimu::IndexType::U32)?;
+                pass.draw_indexed(
+                    cube::INDICES.len() as u32,
                     1,
-                    &[&ferris_descriptor]
+                    0, 0, 0
                 )?;
-            pass.bind_vertex_buffers(&[leimu::VertexBufferBinding {
-                binding: 0,
-                buffer: &vertex_buffer,
-                offset: 0,
-                size: None,
-                stride: None,
-            }])?;
-            pass.bind_index_buffer(&index_buffer, 0, leimu::IndexType::U8)?;
-            pass.draw_indexed(
-                cube::INDICES.len() as u32,
-                1,
-                0, 0, 0
-            )?;
-            pass.finish();
+            } // cube pass
             recorder.finish();
             device.poll([&mut command_buffer], Some(&tmp_alloc))?;
             current_frame = (current_frame + 1) % 3;

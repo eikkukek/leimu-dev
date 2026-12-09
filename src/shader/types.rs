@@ -6,25 +6,29 @@ use tuhka::vk;
 use crate::*;
 
 use spirv::op;
+
+/// Specifies the execution model of a shader.
+///
+/// A shader [`EntryPoint`] comprises of this and the name of the entry point.
 #[repr(u32)]
 #[derive(Clone, Copy, Zeroable, ByteEq, ByteHash, Debug)]
 pub enum ExecutionModel {
-    /// Specifies an entry point in the vertex stage.
+    /// Specifies the vertex execution model.
     Vertex = 0,
-    /// Specifies an entry point in the fragment stage.
+    /// Specifies the fragment execution model.
     Fragment,
-    /// Specifies an entry point in the compute stage.
+    /// Specifies the compute execution model.
     Compute,
-    /// Specifies an entry point in the task stage.
-    TaskEXT,
-    /// Specifies an entry point in the mesh stage.
-    MeshEXT,
+    /// Specifies the task execution model.
+    Task,
+    /// Specifies the mesh execution model.
+    Mesh,
 }
 unsafe impl NoUninit for ExecutionModel {}
 impl ExecutionModel {
 
     /// The number of variants in this enum.
-    pub const VARIANT_COUNT: usize = Self::MeshEXT as usize + 1; 
+    pub const VARIANT_COUNT: usize = Self::Mesh as usize + 1; 
 }
 impl From<ExecutionModel> for vk::ShaderStageFlags {
     #[inline]
@@ -35,6 +39,19 @@ impl From<ExecutionModel> for vk::ShaderStageFlags {
             vk::ShaderStageFlags::COMPUTE,
             vk::ShaderStageFlags::TASK_EXT,
             vk::ShaderStageFlags::MESH_EXT,
+        ];
+        STAGES[value as usize]
+    }
+}
+impl From<ExecutionModel> for ShaderStageFlags {
+    #[inline]
+    fn from(value: ExecutionModel) -> Self {
+        static STAGES: [ShaderStageFlags; ExecutionModel::VARIANT_COUNT] = [
+            ShaderStageFlags::VERTEX,
+            ShaderStageFlags::FRAGMENT,
+            ShaderStageFlags::COMPUTE,
+            ShaderStageFlags::TASK,
+            ShaderStageFlags::MESH,
         ];
         STAGES[value as usize]
     }
@@ -65,9 +82,16 @@ impl From<ExecutionModel> for op::ExecutionModel {
         MODELS[value as usize]
     }
 }
+/// An entry point in a SPIR-V module comprising of an [`ExecutionModel`] and a name.
+///
+/// "Execution model" is the same as "shader stage" in many other graphics APIs including Vulkan.
+/// This name is chosen because it maps directly to the SPIR-V naming convention and disambiguates
+/// it from [`ShaderStage`], which represents reflected shader in an entry point.
 #[derive(Clone, Copy, Debug)]
 pub struct EntryPoint<S> {
-    pub exec_model: ExecutionModel,
+    /// The execution model/stage of the entry point.
+    pub execution_model: ExecutionModel,
+    /// The UTF-8 name of the entry point.
     pub name: S,
 }
 impl<S> EntryPoint<S> {
@@ -77,7 +101,7 @@ impl<S> EntryPoint<S> {
     #[inline]
     pub fn vertex(name: S) -> Self {
         Self {
-            exec_model: ExecutionModel::Vertex,
+            execution_model: ExecutionModel::Vertex,
             name,
         }
     }
@@ -87,7 +111,7 @@ impl<S> EntryPoint<S> {
     #[inline]
     pub fn fragment(name: S) -> Self {
         Self {
-            exec_model: ExecutionModel::Fragment,
+            execution_model: ExecutionModel::Fragment,
             name,
         }
     }
@@ -97,50 +121,52 @@ impl<S> EntryPoint<S> {
     #[inline]
     pub fn compute(name: S) -> Self {
         Self {
-            exec_model: ExecutionModel::Compute,
+            execution_model: ExecutionModel::Compute,
             name,
         }
     }
-    /// Creates an entry point in the [`TaskEXT`] execution model.
+    /// Creates an entry point in the [`Task`] execution model.
     ///
-    /// [`TaskEXT`]: ExecutionModel::TaskEXT
+    /// [`Task`]: ExecutionModel::Task
     #[inline]
     pub fn task(name: S) -> Self {
         Self {
-            exec_model: ExecutionModel::TaskEXT,
+            execution_model: ExecutionModel::Task,
             name,
         }
     }
-    /// Creates an entry point in the [`MeshEXT`] execution model.
+    /// Creates an entry point in the [`Mesh`] execution model.
     ///
-    /// [`MeshEXT`]: ExecutionModel::MeshEXT
+    /// [`Mesh`]: ExecutionModel::Mesh
     #[inline]
     pub fn mesh(name: S) -> Self {
         Self {
-            exec_model: ExecutionModel::MeshEXT,
+            execution_model: ExecutionModel::Mesh,
             name,
         }
     }
+    /// Converts `&EntryPoint<S>` to `EntryPoint<&S>`.
     #[inline]
     pub fn as_ref(&self) -> EntryPoint<&S> {
         EntryPoint {
-            exec_model: self.exec_model,
+            execution_model: self.execution_model,
             name: &self.name
         }
     }
+    /// Converts `&EntryPoint<S>` to `EntryPoint<&S::Target>`, where `S` implements [`Deref`].
     #[inline]
     pub fn as_deref(&self) -> EntryPoint<&S::Target>
         where S: Deref,
     {
         EntryPoint {
-            exec_model: self.exec_model,
+            execution_model: self.execution_model,
             name: self.name.deref(),
         }
     }
     /// Maps the name of the entry point from `S` to `U`.
     #[inline]
     pub fn map_name<T>(self, map: impl FnOnce(S) -> T) -> EntryPoint<T> {
-        EntryPoint { exec_model: self.exec_model, name: map(self.name), }
+        EntryPoint { execution_model: self.execution_model, name: map(self.name), }
     }
 }
 bitflags::bitflags! {
@@ -154,9 +180,9 @@ bitflags::bitflags! {
         /// Specifies that the compute stage is supported.
         const COMPUTE = 0x0020;
         /// Specifies that the task stage is supported.
-        const TASK_EXT = 0x0040;
+        const TASK = 0x0040;
         /// Specifies that the mesh stage is supported.
-        const MESH_EXT = 0x0080;
+        const MESH = 0x0080;
     }
 }
 unsafe impl NoUninit for ShaderStageFlags {}

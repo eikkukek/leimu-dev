@@ -1,21 +1,4 @@
-use leimu::bytemuck::{NoUninit, AnyBitPattern};
-
-#[repr(C, packed)]
-#[derive(Clone, Copy, NoUninit, AnyBitPattern, PartialEq, Debug)]
-pub struct Vertex {
-    pub pos: glam::Vec3,
-    pub uv: glam::Vec2,
-}
-
-pub const fn vertex(
-    pos: glam::Vec3,
-    uv: glam::Vec2,
-) -> Vertex {
-    Vertex {
-        pos,
-        uv,
-    }
-}
+use crate::mesh::{Vertex, vertex};
 
 static POSITIONS: [glam::Vec3; 8] = [
     glam::vec3(-0.5, -0.5, -0.5),
@@ -92,7 +75,7 @@ pub fn assert_no_dup() {
     }
 }
 
-pub static INDICES: [u8; 36] = [
+pub static INDICES: [u32; 36] = [
     0, 1, 2,
     1, 0, 3,
 

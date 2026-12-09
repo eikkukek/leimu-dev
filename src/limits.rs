@@ -485,7 +485,7 @@ impl GpuLimits {
         self.vk_10.min_memory_map_alignment
     }
  
-    /// The minimum **required** alignment of the `offset` member of [`BufferViewAttributes`] for
+    /// The minimum **required** alignment of the `offset` member of `BufferViewAttributes` for
     /// texel buffers.
     #[inline]
     pub fn min_texel_buffer_offset_alignment(&self) -> DeviceSize {

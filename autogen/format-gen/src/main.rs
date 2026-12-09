@@ -614,12 +614,12 @@ VK_FORMAT_ASTC_12x10_SFLOAT_BLOCK = 1000066012,
 VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK = 1000066013,
 // Requires enabling the [`maintenance5`][1] feature.
 //
-// [1]: vk_14::maintenance5
+// [1]: crate::vk_14::maintenance5
 [16-bit]
 VK_FORMAT_A1B5G5R5_UNORM_PACK16 = 1000470000,
 // Requires enabling the [`maintenance5`][1] feature.
 //
-// [1]: vk_14::maintenance5
+// [1]: crate::vk_14::maintenance5
 [8-bit alpha]
 VK_FORMAT_A8_UNORM = 1000470001,
 // Provided by VK_IMG_format_pvrtc
@@ -1024,7 +1024,6 @@ fn main() -> std::io::Result<()> {
                 texel_block_size: 5,
                 texel_block_extent: (1, 1, 1),
                 texels_per_block: 1,
-                
             },
         ),
         ("BC1_RGB",
@@ -1713,9 +1712,9 @@ fn main() -> std::io::Result<()> {
         let [mut color, mut depth, mut stencil] = [None; 3];
         if name.contains("D16_UNORM") || name.contains("D24_UNORM") {
             depth = Some("Unorm");
-        } else if name.contains("S8_UINT") {
         } else if name.contains("D32_SFLOAT") {
             depth = Some("Sfloat");
+        } else if name.contains("S8_UINT") {
         } else if name.contains("UNORM") {
             color = Some("Unorm");
         } else if name.contains("SNORM") {

@@ -2,16 +2,12 @@ use bytemuck::{NoUninit, Zeroable, ByteEq, ByteHash};
 use tuhka::vk;
 
 use crate::*;
-use sync::{
-    atomic::{self, AtomicU64},
-    Mutex,
-    Arc,
-};
 
+/*
 pub struct QueryPoolAttributes<'a> {
     pub tag: Option<&'a str>,
     pub query_type: QueryType,
-}
+}*/
 
 bitflags::bitflags! {
     /// A bitmask of pipeline statistic query types.
@@ -52,12 +48,12 @@ bitflags::bitflags! {
         ///
         /// # Valid usage
         /// - The [`mesh_shader_queries`][vk_ext::mesh_shader_queries] feature **must** be enabled.
-        const TASK_SHADER_INVOCATIONS_EXT = 0x0800;
+        const TASK_SHADER_INVOCATIONS = 0x0800;
         /// The query counts the number of mesh shader invocations.
         ///
         /// # Valid usage
         /// - The [`mesh_shader_queries`][vk_ext::mesh_shader_queries] feature **must** be enabled.
-        const MESH_SHADER_INVOCATIONS_EXT = 0x1000;
+        const MESH_SHADER_INVOCATIONS = 0x1000;
     }
 }
 unsafe impl NoUninit for PipelineStatisticQueryType {}
@@ -76,14 +72,14 @@ pub enum QueryType {
     /// test for a set of drawing commands.
     Occlusion,
     /// Specifies a timestamp query. It behaves differently from other queries in that they don't
-    /// operate over a range, but instead are explicitly written by [`write_time_stamp`] commands.
+    /// operate over a range, but instead are explicitly written by `write_time_stamp` commands.
     Timestamp,
     /// Specifies a generated mesh primitives query. The counter is incremented every time a
     /// primitive emitted from the mesh shader reaches the fragment shader stage.
     ///
     /// # Valid usage
     /// - The [`mesh_shader_queries`][vk_ext::mesh_shader_queries] feature **must** be enabled.
-    MeshPrimiviesGeneratedEXT,
+    MeshPrimitivesGenerated,
     /// Specifies a pipeline statistics query. The details of available queries are documented in
     /// the bits of [`PipelineStatisticQueryType`].
     ///
@@ -94,6 +90,7 @@ pub enum QueryType {
     PipelineStatistics(PipelineStatisticQueryType),
 }
 
+/*
 struct Inner {
     tag: CompactStr,
 }
@@ -103,4 +100,4 @@ pub struct QueryPool {
 }
 
 impl QueryPool {
-}
+}*/

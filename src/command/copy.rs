@@ -101,7 +101,6 @@ pub struct ImageOffset {
 }
 
 /// Specifies a single buffer-to-image copy used in [`copy_buffer_to_image`] and
-/// [`copy_image_to_buffer`].
 ///
 /// [`copy_buffer_to_image`]: CommandBufferRecorder::copy_buffer_to_image
 #[derive(Default, Clone, Copy)]
@@ -142,12 +141,31 @@ pub struct BufferImageCopy {
 
 impl CommandBufferRecorder<'_> {
 
-    /// Copies regions of buffer memory to an image.
+    /// Copies regions of buffer memory to regions of image memory.
     ///
     /// # Valid usage
-    /// - Each [`BufferImageCopy`] **must** fit in the buffer as [described in the Vulkan docs].
+    /// - `src_buffer` **must** have the [`TRANSFER_SRC`] buffer usage.
+    /// - `dst_image` **must** have the [`TRANSFER_DST`] image usage.
+    /// - For each [`BufferImageCopy`] in `copies`:
+    ///     - `buffer_offset` **must** be a multiple of 4, and
+    ///     - the copy **must** fit in the buffer as [described in the Vulkan docs], and
+    ///     - `image_offset + image_extent` **must** be less than the extent of `dst_image`, and
+    ///     - the number of set bits in `image_subresource.aspects` **must** be `1`, and
+    ///     - `image_offset.x` **must** be a multiple of [`texel_block_extent`] width of the format
+    ///       of `dst_image`, and
+    ///     - `image_offset.y` **must** be a multiple of [`texel_block_extent`] height, and
+    ///     - `image_offset.z` **must** be a multiple of [`texel_block_extent`] depth, and
+    ///     - if `image_offset.x + image_extent.width` is not the width of the image:   
+    ///         - `image_extent.width` **must** be a multiple of [`texel_block_extent`] width, and
+    ///     - if `image_offset.y + image_extent.height` is not the height of the image:   
+    ///         - `image_extent.height` **must** be a multiple of [`texel_block_extent`] height, and
+    ///     - if `image_offset.z + image_extent.depth` is not the depth of the image:   
+    ///         - `image_extent.depth` **must** be a multiple of [`texel_block_extent`] depth.
     ///
     /// [described in the Vulkan docs]: https://docs.vulkan.org/spec/latest/chapters/copies.html#copies-buffers-images-addressing
+    /// [`TRANSFER_SRC`]: BufferUsages::TRANSFER_SRC
+    /// [`TRANSFER_DST`]: ImageUsages::TRANSFER_DST
+    /// [`texel_block_extent`]: FormatCompatibility::texel_block_extent
     pub fn copy_buffer_to_image(
         &mut self,
         src_buffer: &Buffer,
@@ -328,14 +346,14 @@ impl CommandBufferRecorder<'_> {
                         && copy.buffer_row_length < width as u32
                     {
                         Err(err!(
-                            "`buffer_row_length` is not zero, but it is less than `image_extent` width `{width}`",
+                            "`buffer_row_length` is not zero, but it is less than `image_extent.width` `{width}`",
                         ))?
                     }
                     if copy.buffer_image_height != 0
                         && copy.buffer_image_height < height as u32
                     {
                         Err(err!(
-                            "`buffer_image_height` is not zero, but it is less than `image_extent` width `{height}`",
+                            "`buffer_image_height` is not zero, but it is less than `image_extent.height` `{height}`",
                         ))?
                     }
                     let last_layer = copy.image_subresource.base_array_layer as DeviceSize + layer_count - 1;

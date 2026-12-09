@@ -1,0 +1,144 @@
+#version 450
+
+#extension GL_EXT_mesh_shader : require
+
+const uint MAX_PRIMITIVES = 4 * 3;
+const uint MAX_VERTICES = MAX_PRIMITIVES * 4;
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = MAX_VERTICES, max_primitives = MAX_PRIMITIVES) out;
+
+struct Vertex {
+    vec3 pos;
+    uint _pad;
+};
+
+layout(set = 0, binding = 0) uniform Transforms {
+    mat4 model;
+	mat4 l_proj_view;
+    mat4 c_proj_view;
+    vec3 l_dir;
+} transforms;
+
+layout(set = 0, binding = 1) buffer Vertices {
+    Vertex data[];
+} vertices;
+
+struct Face {
+    uint indices[3];
+    uint adj[3];
+};
+
+layout(set = 0, binding = 2) buffer Faces {
+    uint next_primitive;
+    Face data[];
+} faces;
+
+struct TransformedFace {
+    vec3 a;
+    vec3 b;
+    vec3 c;
+};
+
+TransformedFace transform_face(
+    vec3 a
+    , vec3 b
+    , vec3 c
+    , mat4 mvp
+) {
+    vec4 at = mvp * vec4(a, 1.0);
+    vec4 bt = mvp * vec4(b, 1.0);
+    vec4 ct = mvp * vec4(c, 1.0);
+    return TransformedFace(at.xyz / at.w, bt.xyz / bt.w, ct.xyz / ct.w);
+}
+
+vec3 surface_normal(vec3 a, vec3 b, vec3 c) {
+
+    vec3 u = b - a;
+    vec3 v = c - a;
+
+    return vec3(
+        u.y * v.z - u.z * v.y
+        , u.z * v.x - u.x * v.z
+        , u.x * v.y - u.y * v.x
+    );
+}
+
+void main() {
+	uint id = gl_WorkGroupID.x;
+	uint tid = gl_LocalInvocationIndex;
+    uint base_prim_id = id * 4;
+    uint prim_id = base_prim_id + tid;
+    if (prim_id >= faces.data.length()) {
+        return;
+    }
+	SetMeshOutputsEXT(MAX_VERTICES, MAX_PRIMITIVES);
+    mat4 mvp = transforms.l_proj_view * transforms.model;
+    Face face = faces.data[prim_id];
+    TransformedFace tf_face = transform_face(
+        vertices.data[face.indices[0]].pos
+        , vertices.data[face.indices[1]].pos
+        , vertices.data[face.indices[2]].pos
+        , mvp
+    );
+    vec3 normal = surface_normal(tf_face.a, tf_face.b, tf_face.c);
+    if (normal.z >= 0.0) {
+        gl_MeshPrimitivesEXT[prim_id].gl_CullPrimitiveEXT = true;
+        return;
+    }
+    bool extrude_edges[3] = {
+        false
+        , false
+        , false
+    };
+    for (uint i = 0; i < 3; ++i) {
+        Face face = faces.data[face.adj[i]];
+        TransformedFace tf_face = transform_face(
+            vertices.data[face.indices[0]].pos
+            , vertices.data[face.indices[1]].pos
+            , vertices.data[face.indices[2]].pos
+            , mvp
+        );
+        vec3 normal = surface_normal(tf_face.a, tf_face.b, tf_face.c);
+        extrude_edges[i] = normal.z >= 0.0;
+    }
+    const uvec2 EDGES[3] = {
+        uvec2(0, 1)
+        , uvec2(1, 2)
+        , uvec2(2, 0)
+    };
+    uint base_vertex = base_prim_id + tid * 4;
+    for (uint i = 0; i < 3; ++i) {
+        if (extrude_edges[i]) {
+            uvec2 edge = EDGES[i];
+            vec3 pos_0 = vertices.data[face.indices[edge.y]].pos;
+            vec3 pos_1 = vertices.data[face.indices[edge.x]].pos;
+            vec4 vertex_0 = transforms.c_proj_view *  transforms.model * vec4(pos_0, 1.0);
+            vec4 vertex_1 = transforms.c_proj_view *  transforms.model * vec4(pos_1, 1.0);
+            vec4 vertex_2 = transforms.c_proj_view
+                * transforms.model
+                * vec4(pos_0 + transforms.l_dir * 1000.0, 1.0);
+            vec4 vertex_3 = transforms.c_proj_view
+                * transforms.model
+                * vec4(pos_1 + transforms.l_dir * 1000.0, 1.0);
+            gl_MeshVerticesEXT[base_vertex + 0].gl_Position = vertex_0;
+            gl_MeshVerticesEXT[base_vertex + 1].gl_Position = vertex_1;
+            gl_MeshVerticesEXT[base_vertex + 2].gl_Position = vertex_2;
+            gl_MeshVerticesEXT[base_vertex + 3].gl_Position = vertex_3;
+            uint prim_1 = atomicAdd(faces.next_primitive, 1);
+            gl_PrimitiveTriangleIndicesEXT[prim_1] =
+                uvec3(
+                    base_vertex + 0
+                    , base_vertex + 1
+                    , base_vertex + 2
+                );
+            uint prim_2 = atomicAdd(faces.next_primitive, 1);
+            gl_PrimitiveTriangleIndicesEXT[prim_2] =
+                uvec3(
+                    base_vertex + 2
+                    , base_vertex + 3
+                    , base_vertex + 1
+                );
+        }
+    }
+}

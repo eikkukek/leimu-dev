@@ -235,8 +235,8 @@ impl<'a, T> WriteOnly<'a, [T]> {
         )}
     }
 
-    /// Functionally equivalent to [`slice::as_chuncks_mut`]. Splits the inner slice into a slice of `N`-element
-    /// arrays and a remainder slice with a length less than `N`.
+    /// Functionally equivalent to [`slice::as_chunks_mut`]. Splits the inner slice into a slice of
+    /// `N`-element arrays and a remainder slice with a length less than `N`.
     #[inline]
     pub fn into_chunks<const N: usize>(mut self) -> (WriteOnly<'a, [[T; N]]>, Self) {
         let n_chunks = self.len() / N;
@@ -272,7 +272,7 @@ impl<'a, T> WriteOnly<'a, [T]> {
 /// A mapped [`Buffer`].
 pub struct MappedBuffer<'a>
 {
-    pub(super) buffer: &'a Buffer,
+    pub(super) _buffer: &'a Buffer,
     pub(super) ptr: NonNull<u8>,
     pub(super) range: DeviceSize,
     pub(super) mode: MapMode,
@@ -281,7 +281,7 @@ pub struct MappedBuffer<'a>
 impl<'a> MappedBuffer<'a>
 {
 
-    /// Returns [`WriteOnly<T>`], where `T` implements [`AnyBitpattern`] and [`NoUninit`].
+    /// Returns [`WriteOnly<T>`], where `T` implements [`AnyBitPattern`] and [`NoUninit`].
     ///
     /// # Valid usage
     /// - The mode of this mapping **must** be [`WriteOnly`][MapMode::WriteOnly].

@@ -65,7 +65,7 @@ bitflags! {
 #[derive(Clone)]
 pub struct ShaderResource {
     /// The execution model of the entry point this resource is contained in.
-    pub exec_model: ExecutionModel,
+    pub execution_model: ExecutionModel,
     /// The name of this resource.
     pub name: CompactStr,
     /* not supported for now
@@ -98,7 +98,7 @@ pub struct ShaderResource {
 #[derive(Clone, Copy)]
 pub struct PushConstantRange {
     /// The execution model of the entry point this resource is contained in.
-    pub exec_model: ExecutionModel,
+    pub execution_model: ExecutionModel,
     /// The offset of this range.
     pub offset: u32,
     /// The size of this range.
@@ -108,7 +108,7 @@ impl From<PushConstantRange> for vk::PushConstantRange {
     #[inline]
     fn from(value: PushConstantRange) -> Self {
         Self {
-            stage_flags: value.exec_model.into(),
+            stage_flags: value.execution_model.into(),
             offset: value.offset,
             size: value.size,
         }
@@ -141,11 +141,11 @@ impl IntoIterator for UserDefinedVariable {
 /// Represents the `LocalSize` or resolved `LocalSizeId` execution mode in a shader.
 #[derive(Clone, Copy)]
 pub struct LocalSize {
-    /// The `x' dimension of the local size.
+    /// The `x` dimension of the local size.
     pub x: u32,
-    /// The `y' dimension of the local size.
+    /// The `y` dimension of the local size.
     pub y: u32,
-    /// The `z' dimension of the local size.
+    /// The `z` dimension of the local size.
     pub z: u32,
 }
 
@@ -452,10 +452,11 @@ impl ShaderStage {
                 .find_map(|entry| (entry.0 == id).then_some(entry.1))
         };
         let mut reflector = spirv::reflect::Reflector::new(
-            spirv::Module::new(module.spirv()).unwrap(),
+            spirv::Module::new(module.spirv())
+                .map_err(|err| ShaderReflectError::ReflectError(err.into()))?,
             reflect::TargetEnvironment::Vulkan,
-        ).unwrap();
-        let exec_model = attributes.entry_point.exec_model;
+        )?;
+        let exec_model = attributes.entry_point.execution_model;
         reflector.set_entry_point(
             attributes.entry_point.name,
             exec_model.into(),
@@ -514,15 +515,14 @@ impl ShaderStage {
                 let mut result = reflector
                     .module()
                     .get_result(type_description.id)
-                    .unwrap();
+                    .ok_or(reflect::ReflectError::InvalidTypeId(type_description.id))?;
                 let mut image_attributes = ShaderImageAttributes::empty();
                 let mut image_format = Format::Undefined;
                 if result.code() == op::Code::TYPE_IMAGE {
-                    result.advance(6);
-                    let sampled = result.read().unwrap();
+                    result.advance(6)?;
+                    let sampled = result.read()?;
                     let format = op::ImageFormat
-                        ::parse_one(&mut result)
-                        .unwrap();
+                        ::parse_one(&mut result)?;
                     image_format = match format {
                         op::ImageFormat::UNKNOWN => Format::Undefined,
                         op::ImageFormat::R8 => Format::R8_Unorm,
@@ -575,13 +575,12 @@ impl ShaderStage {
                         }
                         image_attributes.set(ShaderImageAttributes::STORAGE_ATOMIC,
                             module.atomic_images()
-                                .iter()
-                                .any(|&id| resource.variable_id == id)
+                                .contains(&resource.variable_id)
                         );
                     }
                 }
                 resources.push(ShaderResource {
-                    exec_model,
+                    execution_model: exec_model,
                     set,
                     binding,
                     ty: descriptor_type,
@@ -608,7 +607,7 @@ impl ShaderStage {
             let pc = pc.map_err(ShaderReflectError::ReflectError)?;
             match push_constant_range {
                 None => push_constant_range = Some(PushConstantRange {
-                    exec_model,
+                    execution_model: exec_model,
                     offset: pc.offset.unwrap(),
                     size: reflector
                         .type_description(pc.base_type_id, resolve_specialization)
@@ -638,7 +637,7 @@ impl ShaderStage {
             let location_span = reflector
                 .type_description(input.type_id, resolve_specialization)
                 .map_err(ShaderReflectError::ReflectError)?
-                .location_span.unwrap();
+                .location_span.ok_or(ShaderReflectError::UnknownInputLocationSpan { location })?;
             inputs.push(UserDefinedVariable {
                 location,
                 location_span,

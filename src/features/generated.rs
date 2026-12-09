@@ -1146,7 +1146,7 @@ pub mod vk_10 {
             )
         }
     }
-    #[doc = "Specifies whether all of the BC compressed texture [`formats`][1] are supported."]
+    #[doc = "Specifies whether all of the BC compressed texture formats are supported."]
     pub mod texture_compression_bc {
         use super::*;
         #[doc = r" The name of this feature."]
@@ -8736,8 +8736,142 @@ pub mod vk_ext {
     #[doc = "shading pipeline."]
     pub mod mesh_shader {
         use super::*;
+        #[doc = r" Properties of this feature."]
+        pub struct Properties {
+            #[doc = "The maximum number of local workgroups that **can** be launched for a task shader by a"]
+            #[doc = "mesh tasks drawing command."]
+            pub max_task_work_group_total_count: u32,
+            #[doc = "The maximum number of local workgroups that **can** be launched for a task shader in each"]
+            #[doc = "dimension by a mesh tasks drawing command."]
+            pub max_task_work_group_count: [u32; 3usize],
+            #[doc = "The maximum size of a local workgroup for a task shader in each dimension."]
+            pub max_task_work_group_invocations: u32,
+            #[doc = "The maximum total storage size, in bytes, available for variables declared with the"]
+            #[doc = "`TaskPayloadWorkgroupEXT` storage class in shader modules in the task shader stage."]
+            pub max_task_work_group_size: [u32; 3usize],
+            #[doc = "The maximum total storage size, in bytes, available for variables declared with the"]
+            #[doc = "`Workgroup` storage class in shader modules in the task shader stage."]
+            pub max_task_payload_size: u32,
+            #[doc = "The maximum total storage size, in bytes, available for variables that are declared with"]
+            #[doc = "the `TaskPayloadWorkgroupEXT` or `Workgroup` storage class, in shader modules in the task shader stage."]
+            pub max_task_shared_memory_size: u32,
+            #[doc = "The maximum number of local workgroups that **can** be launched for a mesh shader, either"]
+            #[doc = "directly by a mesh tasks drawing command, or emitted by a single task shader workgroup."]
+            pub max_task_payload_and_shared_memory_size: u32,
+            #[doc = "The maximum number of local workgroups that **can** be launched for a mesh shader in each dimension,"]
+            #[doc = "either directly by a mesh tasks drawing command, or emitted by a single task shader workgroup."]
+            pub max_mesh_work_group_total_count: u32,
+            #[doc = "The maximum total number of mesh shader invocations in a single local workgroup. The product of"]
+            #[doc = "the x, y, and z sizes, as specified by the `LocalSize` or `LocalSizeId` execution mode in shader modules"]
+            #[doc = "or by the object decorated by the `WorkgroupSize` decoration, must be less than or equal to this limit."]
+            pub max_mesh_work_group_count: [u32; 3usize],
+            #[doc = "The maximum size of a local workgroup for a mesh shader in each dimension. These three values represent"]
+            #[doc = "the maximum local workgroup size in the X, Y, and Z dimensions, respectively. The x, y, and z sizes, as"]
+            #[doc = "specified by the `LocalSize` or `LocalSizeId` execution mode or by the object decorated by the `WorkgroupSize`"]
+            #[doc = "decoration in shader modules, must be less than or equal to the corresponding limit."]
+            pub max_mesh_work_group_invocations: u32,
+            #[doc = "The maximum total storage size, in bytes, available for variables declared with the `Workgroup` storage class in"]
+            #[doc = "shader modules in the mesh shader stage."]
+            pub max_mesh_work_group_size: [u32; 3usize],
+            #[doc = "The maximum total storage size, in bytes, available for variables that are declared with the"]
+            #[doc = "`TaskPayloadWorkgroupEXT` or `Workgroup` storage class in shader modules in the mesh shader stage."]
+            pub max_mesh_shared_memory_size: u32,
+            #[doc = "the maximum total storage size, in bytes, available for variables that are declared with the"]
+            #[doc = "`TaskPayloadWorkgroupEXT` or `Workgroup` storage class in shader modules in the mesh shader stage."]
+            pub max_mesh_payload_and_shared_memory_size: u32,
+            #[doc = "The maximum total storage size, in bytes, available for output variables in shader modules in the mesh shader stage,"]
+            #[doc = "according to the formula in [Mesh Shader Output]."]
+            #[doc = ""]
+            #[doc = "[Mesh Shader Output]: https://docs.vulkan.org/spec/latest/chapters/VK_NV_mesh_shader/mesh.html#mesh-output"]
+            pub max_mesh_output_memory_size: u32,
+            #[doc = "The maximum total storage size, in bytes, available for variables that are declared with the `TaskPayloadWorkgroupEXT`"]
+            #[doc = "storage class, or output variables in shader modules in the mesh shader stage, according to the formula in"]
+            #[doc = "[Mesh Shader Output.]"]
+            #[doc = ""]
+            #[doc = "[Mesh Shader Output]: https://docs.vulkan.org/spec/latest/chapters/VK_NV_mesh_shader/mesh.html#mesh-output"]
+            pub max_mesh_payload_and_output_memory_size: u32,
+            #[doc = "The maximum number of components of output variables which **can** be output from the mesh shader stage."]
+            pub max_mesh_output_components: u32,
+            #[doc = "The maximum number of vertices which **can** be emitted by a single mesh shader workgroup."]
+            pub max_mesh_output_vertices: u32,
+            #[doc = "The maximum number of primitives which can be emitted by a single mesh shader workgroup."]
+            pub max_mesh_output_primitives: u32,
+            #[doc = "One greater than the maximum layer index that can be output from the mesh shader stage."]
+            pub max_mesh_output_layers: u32,
+            #[doc = "One greater than the maximum view index that can be used by any mesh shader."]
+            pub max_mesh_multiview_view_count: u32,
+            #[doc = "The granularity of vertex allocation. The number of output vertices allocated for the mesh shader stage is padded"]
+            #[doc = "to a multiple of this number."]
+            pub mesh_output_per_vertex_granularity: u32,
+            #[doc = "The granularity of primitive allocation. The number of output primitives allocated for the mesh shader stage is"]
+            #[doc = "padded to a multiple of this number."]
+            pub mesh_output_per_primitive_granularity: u32,
+            #[doc = "The maximum number of task shader invocations in a single workgroup that is preferred by the implementation for"]
+            #[doc = "optimal performance."]
+            pub max_preferred_task_work_group_invocations: u32,
+            #[doc = "The maximum number of mesh shader invocations in a single workgroup that is preferred by the implementation for"]
+            #[doc = "optimal performance.optimal performance."]
+            pub max_preferred_mesh_work_group_invocations: u32,
+            #[doc = "Specifies whether writes to the vertex output array in a mesh shader yield best performance when the"]
+            #[doc = "array index matches `LocalInvocationIndex`."]
+            pub prefers_local_invocation_vertex_output: bool,
+            #[doc = "Specifies whether writes to the primitive output array in a mesh shader yield best performance when the array index"]
+            #[doc = "matches LocalInvocationIndex."]
+            pub prefers_local_invocation_primitive_output: bool,
+            #[doc = "Specifies whether output vertices should be compacted after custom culling in the mesh shader for best performance,"]
+            #[doc = "otherwise keeping the vertices at their original location may be better."]
+            pub prefers_compact_vertex_output: bool,
+            #[doc = "Specifies whether output primitives should be compacted after custom culling in the mesh shader for best performance,"]
+            #[doc = "otherwise the use of `CullPrimitiveEXT` may be better."]
+            pub prefers_compact_primitive_output: bool,
+        }
+        impl From<vk::PhysicalDeviceMeshShaderPropertiesEXT<'static>> for Properties {
+            #[inline]
+            fn from(value: vk::PhysicalDeviceMeshShaderPropertiesEXT<'static>) -> Self {
+                Self {
+                    max_task_work_group_total_count: value.max_task_work_group_total_count,
+                    max_task_work_group_count: value.max_task_work_group_count,
+                    max_task_work_group_invocations: value.max_task_work_group_invocations,
+                    max_task_work_group_size: value.max_task_work_group_size,
+                    max_task_payload_size: value.max_task_payload_size,
+                    max_task_shared_memory_size: value.max_task_shared_memory_size,
+                    max_task_payload_and_shared_memory_size: value
+                        .max_task_payload_and_shared_memory_size,
+                    max_mesh_work_group_total_count: value.max_mesh_work_group_total_count,
+                    max_mesh_work_group_count: value.max_mesh_work_group_count,
+                    max_mesh_work_group_invocations: value.max_mesh_work_group_invocations,
+                    max_mesh_work_group_size: value.max_mesh_work_group_size,
+                    max_mesh_shared_memory_size: value.max_mesh_shared_memory_size,
+                    max_mesh_payload_and_shared_memory_size: value
+                        .max_mesh_payload_and_shared_memory_size,
+                    max_mesh_output_memory_size: value.max_mesh_output_memory_size,
+                    max_mesh_payload_and_output_memory_size: value
+                        .max_mesh_payload_and_output_memory_size,
+                    max_mesh_output_components: value.max_mesh_output_components,
+                    max_mesh_output_vertices: value.max_mesh_output_vertices,
+                    max_mesh_output_primitives: value.max_mesh_output_primitives,
+                    max_mesh_output_layers: value.max_mesh_output_layers,
+                    max_mesh_multiview_view_count: value.max_mesh_multiview_view_count,
+                    mesh_output_per_vertex_granularity: value.mesh_output_per_vertex_granularity,
+                    mesh_output_per_primitive_granularity: value
+                        .mesh_output_per_primitive_granularity,
+                    max_preferred_task_work_group_invocations: value
+                        .max_preferred_task_work_group_invocations,
+                    max_preferred_mesh_work_group_invocations: value
+                        .max_preferred_mesh_work_group_invocations,
+                    prefers_local_invocation_vertex_output: value
+                        .prefers_local_invocation_vertex_output
+                        != 0,
+                    prefers_local_invocation_primitive_output: value
+                        .prefers_local_invocation_primitive_output
+                        != 0,
+                    prefers_compact_vertex_output: value.prefers_compact_vertex_output != 0,
+                    prefers_compact_primitive_output: value.prefers_compact_primitive_output != 0,
+                }
+            }
+        }
         #[doc = r" The name of this feature."]
-        pub static NAME: FeatureName<ExtensionFunctions<MeshShaderFn>> =
+        pub static NAME: FeatureName<(Properties, ExtensionFunctions<MeshShaderFn>)> =
             FeatureName::new(stringify!(mesh_shader));
         #[doc = r" Enables this feature and requires for it to be supported."]
         pub fn require() -> DeviceFeature {
@@ -8754,8 +8888,13 @@ pub mod vk_ext {
                     ctx.set_features::<vk::PhysicalDeviceMeshShaderFeaturesEXT, _>(|features| {
                         features.mesh_shader(true)
                     });
-                    Some(ExtensionFunctions::<MeshShaderFn>(
-                        get_mesh_shader_fn as fn(&Device) -> MeshShaderFn,
+                    let mut properties = vk::PhysicalDeviceMeshShaderPropertiesEXT::default();
+                    ctx.get_physical_device_properties(&mut properties);
+                    Some((
+                        Properties::from(properties),
+                        ExtensionFunctions::<MeshShaderFn>(
+                            get_mesh_shader_fn as fn(&Device) -> MeshShaderFn,
+                        ),
                     ))
                 },
                 NAME,
@@ -8790,8 +8929,13 @@ pub mod vk_ext {
                     ctx.set_features::<vk::PhysicalDeviceMeshShaderFeaturesEXT, _>(|features| {
                         features.mesh_shader(true)
                     });
-                    Some(ExtensionFunctions::<MeshShaderFn>(
-                        get_mesh_shader_fn as fn(&Device) -> MeshShaderFn,
+                    let mut properties = vk::PhysicalDeviceMeshShaderPropertiesEXT::default();
+                    ctx.get_physical_device_properties(&mut properties);
+                    Some((
+                        Properties::from(properties),
+                        ExtensionFunctions::<MeshShaderFn>(
+                            get_mesh_shader_fn as fn(&Device) -> MeshShaderFn,
+                        ),
                     ))
                 },
                 NAME,
@@ -8861,7 +9005,7 @@ pub mod vk_ext {
     #[doc = "Allows [multiview rendering] when using [mesh shaders]"]
     #[doc = ""]
     #[doc = "[mesh shaders]: mesh_shader"]
-    #[doc = "[multiview rendering]: vk_12::multiview"]
+    #[doc = "[multiview rendering]: vk_11::multiview"]
     pub mod multiview_mesh_shader {
         use super::*;
         #[doc = r" The name of this feature."]
@@ -9003,13 +9147,13 @@ pub mod vk_ext {
             )
         }
     }
-    #[doc = "Allows the use of the [`MeshPrimitivesGeneratedEXT`] query type and"]
-    #[doc = "the [`TASK_SHADER_INVOCATIONS_EXT`] and [`MESH_SHADER_INVOCATIONS_EXT`]"]
+    #[doc = "Allows the use of the [`MeshPrimitivesGenerated`] query type and"]
+    #[doc = "the [`TASK_SHADER_INVOCATIONS`] and [`MESH_SHADER_INVOCATIONS`]"]
     #[doc = "pipeline statistics query types"]
     #[doc = ""]
-    #[doc = "[`MeshPrimitivesGeneratedEXT`]: QueryType::MeshPrimitivesGeneratedEXT"]
-    #[doc = "[`TASK_SHADER_INVOCATIONS_EXT`]: PipelineStatisticsQueryType::TASK_SHADER_INVOCATIONS_EXT"]
-    #[doc = "[`MESH_SHADER_INVOCATIONS_EXT`]: PipelineStatisticsQueryType::MESH_SHADER_INVOCATIONS_EXT"]
+    #[doc = "[`MeshPrimitivesGenerated`]: QueryType::MeshPrimitivesGenerated"]
+    #[doc = "[`TASK_SHADER_INVOCATIONS`]: PipelineStatisticQueryType::TASK_SHADER_INVOCATIONS"]
+    #[doc = "[`MESH_SHADER_INVOCATIONS`]: PipelineStatisticQueryType::MESH_SHADER_INVOCATIONS"]
     pub mod mesh_shader_queries {
         use super::*;
         #[doc = r" The name of this feature."]

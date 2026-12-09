@@ -352,7 +352,7 @@ impl SuitableGpus {
     /// [`Self::gpus`], or if the instance used to query the suitable GPUs was not created with a
     /// display handle with [`Instance::new_in_display`].
     ///
-    /// [presentation]: Swapchain::present
+    /// [presentation]: Swapchain::acquire_next_image
     /// [queue families]: QueueFamilyInfo
     /// [1]: GpuInfo::index
     #[inline]

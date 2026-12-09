@@ -59,6 +59,8 @@ struct Inner {
 ///
 /// This **can** be used to bind shader resources with
 /// [`GeneralPipelineCommands::bind_descriptor_sets`].
+///
+/// [allocated]: DescriptorPool::create_descriptor_set
 pub struct DescriptorSet {
     inner: NonNull<Inner>,
     tag: Option<NonNull<[u8]>>,

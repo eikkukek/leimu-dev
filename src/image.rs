@@ -92,14 +92,14 @@ impl ImageExtent {
 
     /// Creates an extent from `width`, `height` and `depth`.
     #[inline]
-    pub fn new(width: u32, height: u32, depth: u32) -> Self {
+    pub const fn new(width: u32, height: u32, depth: u32) -> Self {
         Self { width, height, depth }
     }
 
     /// Copies self and sets the width.
     #[must_use]
     #[inline]
-    pub fn width(mut self, width: u32) -> Self {
+    pub const fn width(mut self, width: u32) -> Self {
         self.width = width;
         self
     }
@@ -107,7 +107,7 @@ impl ImageExtent {
     /// Copies self and sets the height.
     #[must_use]
     #[inline]
-    pub fn height(mut self, height: u32) -> Self {
+    pub const fn height(mut self, height: u32) -> Self {
         self.height = height;
         self
     }
@@ -115,17 +115,17 @@ impl ImageExtent {
     /// Copies self and sets the depth.
     #[must_use]
     #[inline]
-    pub fn depth(mut self, depth: u32) -> Self {
+    pub const fn depth(mut self, depth: u32) -> Self {
         self.depth = depth;
         self
     }
 
     /// Returns whether any of `width`, `height` or `depth` is zero.
     #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.width == 0 ||
-        self.height == 0 ||
-        self.depth == 0
+    pub const fn is_zero(&self) -> bool {
+        self.width == 0
+        || self.height == 0
+        || self.depth == 0
     }
 
     /// Maps the extent with a closure.
@@ -175,7 +175,7 @@ impl From<vk::Extent3D> for ImageExtent {
 }
 
 /// Specifies image creation limits for a set of parameters specified in
-/// [`Device::get_image_creation_limits`].
+/// [`Device::query_image_creation_limits`].
 ///
 /// The limits are documented in each field of this structure.
 #[derive(Clone, Copy)]
@@ -425,7 +425,7 @@ impl Image
         }
         let handle = device.use_allocation_callbacks(|cb| unsafe { device.functions()
             .create_image(&create_info, cb)
-            .describe_err("failed to create `VkImage`")
+            .describe_err("`vkCreateImage` failed")
         })?;
         let mut guard = DropGuard::new((&device, handle, None),
             |(device, handle, memory)| device.use_allocation_callbacks(|cb| unsafe {
@@ -454,7 +454,7 @@ impl Image
                     handle,
                     memory.handle,
                     memory.offset
-                ).describe_err("failed to bind image memory")?
+                ).describe_err("`vkBindImageMemory` failed")?
         }
         let mut inner = NonNull::dangling();
         let mut view_formats_ptr = NonNull::dangling();
@@ -512,7 +512,7 @@ impl Image
                         .push_next(&mut timeline_info),
                     cb,
                 )
-        }).expect("failed to create `VkSemaphore`");
+        }).expect("`vkCreateSemaphore` failed");
         DropGuard::dismiss(guard);
         unsafe {
             attributes.view_formats.as_ptr()
@@ -845,7 +845,7 @@ impl Image {
                         .push_next(&mut timeline_info),
                     cb,
                 )
-        }).expect("failed to create `VkSemaphore`");
+        }).expect("`vkCreateSemaphore` failed");
         let mut inner = NonNull::dangling();
         let aspects = format.aspects();
         let states_len = aspects.bits().count_ones() as usize;

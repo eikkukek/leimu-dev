@@ -67,11 +67,23 @@ impl<T> Sorted<T> {
         }
     }
 
+    /// Creates an empty slice in an allocator.
     #[inline]
     pub fn new_in(alloc: AnyAllocator) -> Self {
         Self {
             data: Vec32::new_in(alloc),
         }
+    }
+
+    /// Returns the length of the slice.
+    #[inline]
+    pub fn len(&self) -> u32 {
+        self.data.len()
+    }
+
+    /// Returns whether the slice is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// Extracts the inner slice.
@@ -83,11 +95,6 @@ impl<T> Sorted<T> {
                 self.data.len() as usize,
             )
         }
-    }
-
-    #[inline]
-    pub fn len(&self) -> u32 {
-        self.data.len()
     }
 }
 

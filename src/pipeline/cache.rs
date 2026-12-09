@@ -56,7 +56,7 @@ impl PipelineCache {
             .initial_data(attributes.initial_data.unwrap_or_default());
         let handle = device.use_allocation_callbacks(|cb| unsafe {
             device.functions().create_pipeline_cache(&create_info, cb)
-        }).describe_err("failed to create `VkPipelineCache`")?;
+        }).describe_err("`vkCreatePipelineCache` failed")?;
         if let Some(tag) = attributes.tag {
             log::trace!("created `PipelineCache` `{tag}`");
         }

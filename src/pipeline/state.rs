@@ -13,231 +13,163 @@ use crate::*;
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, CheckedBitPattern, Zeroable, ByteEq, ByteHash)]
 pub enum DynamicState {
-    /// The [`kind`][1] of [`LineWidth`][pipeline_state::LineWidth].
+    /// The state associated with [`LineWidth`][pipeline_state::LineWidth].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     LineWidth = 0,
-    /// The [`kind`][1] of [`DepthBias`][pipeline_state::DepthBias].
+    /// The state associated with of [`DepthBias`][pipeline_state::DepthBias].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthBias,
-    /// The [`kind`][1] of [`BlendConstants`][pipeline_state::BlendConstants].
+    /// The state associated with of [`BlendConstants`][pipeline_state::BlendConstants].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     BlendConstants,
-    /// The [`kind`][1] of [`DepthBounds`][pipeline_state::DepthBounds].
+    /// The state associated with of [`DepthBounds`][pipeline_state::DepthBounds].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthBounds,
-    /// The [`kind`][1] of [`StencilCompareMask`][pipeline_state::StencilCompareMask].
+    /// The state associated with of [`StencilCompareMask`][pipeline_state::StencilCompareMask].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     StencilCompareMask,
-    /// The [`kind`][1] of [`StencilWriteMask`][pipeline_state::StencilWriteMask].
+    /// The state associated with of [`StencilWriteMask`][pipeline_state::StencilWriteMask].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     StencilWriteMask,
-    /// The [`kind`][1] of [`StencilReference`][pipeline_state::StencilReference].
+    /// The state associated with of [`StencilReference`][pipeline_state::StencilReference].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     StencilReference,
-    /// The [`kind`][1] of [`CullMode`][pipeline_state::CullMode].
+    /// The state associated with of [`CullMode`][pipeline_state::CullMode].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     CullMode,
-    /// The [`kind`][1] of [`FrontFace`][pipeline_state::FrontFace].
+    /// The state associated with of [`FrontFace`][pipeline_state::FrontFace].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     FrontFace,
-    /// The [`kind`][1] of [`PrimitiveTopology`][pipeline_state::PrimitiveTopology].
+    /// The state associated with of [`PrimitiveTopology`][pipeline_state::PrimitiveTopology].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     PrimitiveTopology,
-    /// The [`kind`][1], whose state is determined with either by [`VertexInput`] state, or
-    /// dynamically by [`cmd_bind_vertex_buffers`].
+    /// The state associated with whose state is determined with either by [`VertexInput`] state, or
+    /// dynamically by [`bind_vertex_buffers`].
     ///
     /// This **can** always be dynamic.
     ///
-    /// [1]: PipelineStateObject::KIND
     /// [`VertexInput`]: pipeline_state::VertexInput
+    /// [`bind_vertex_buffers`]: ActiveRenderPass::bind_vertex_buffers
     VertexInputBindingStride,
-    /// The [`kind`][1] of [`DepthTestEnable`][pipeline_state::DepthTestEnable].
+    /// The state associated with of [`DepthTestEnable`][pipeline_state::DepthTestEnable].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthTestEnable,
-    /// The [`kind`][1] of [`DepthWriteEnable`][pipeline_state::DepthWriteEnable].
+    /// The state associated with of [`DepthWriteEnable`][pipeline_state::DepthWriteEnable].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthWriteEnable,
-    /// The [`kind`][1] of [`DepthCompareOp`][pipeline_state::DepthCompareOp].
+    /// The state associated with of [`DepthCompareOp`][pipeline_state::DepthCompareOp].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthCompareOp,
-    /// The [`kind`][1] of [`DepthBoundsTestEnable`][pipeline_state::DepthBoundsTestEnable].
+    /// The state associated with of [`DepthBoundsTestEnable`][pipeline_state::DepthBoundsTestEnable].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthBoundsTestEnable,
-    /// The [`kind`][1] of [`StencilTestEnable`][pipeline_state::StencilTestEnable].
+    /// The state associated with of [`StencilTestEnable`][pipeline_state::StencilTestEnable].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     StencilTestEnable,
-    /// The [`kind`][1] of [`StencilOp`][pipeline_state::StencilOp].
+    /// The state associated with of [`StencilOp`][pipeline_state::StencilOp].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     StencilOp,
-    /// The [`kind`][1] of [`RasterizerDiscardEnable`][pipeline_state::RasterizerDiscardEnable].
+    /// The state associated with of [`RasterizerDiscardEnable`][pipeline_state::RasterizerDiscardEnable].
     ///
     /// This **can** be dynamic if the [`vk_13::extended_dynamic_state2`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     RasterizerDiscardEnable,
-    /// The [`kind`][1] of [`DepthBiasEnable`][pipeline_state::DepthBiasEnable].
+    /// The state associated with of [`DepthBiasEnable`][pipeline_state::DepthBiasEnable].
     ///
     /// This **can** be dynamic if the [`vk_13::extended_dynamic_state2`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthBiasEnable,
-    /// The [`kind`][1] of [`PrimitiveRestartEnable`][pipeline_state::PrimitiveRestartEnable].
+    /// The state associated with of [`PrimitiveRestartEnable`][pipeline_state::PrimitiveRestartEnable].
     ///
     /// This **can** be dynamic if the [`vk_13::extended_dynamic_state2`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     PrimitiveRestartEnable,
-    /// The [`kind`][1] of [`LineStipple`][pipeline_state::LineStipple].
+    /// The state associated with of [`LineStipple`][pipeline_state::LineStipple].
     ///
     /// This **can** always be dynamic.
-    ///
-    /// [1]: PipelineStateObject::KIND
     LineStipple,
-    /// The [`kind`][1] of [`VertexInput`][pipeline_state::VertexInput].
+    /// The state associated with of [`VertexInput`][pipeline_state::VertexInput].
     ///
     /// This **can** be dynamic if the [`vk_ext::vertex_input_dynamic_state`] feature is
     /// enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     VertexInput,
-    /// The [`kind`][1] of [`LogicOp`][pipeline_state::LogicOp].
+    /// The state associated with of [`LogicOp`][pipeline_state::LogicOp].
     ///
     /// This **can** be dynamic if the [`vk_ext::extended_dynamic_state2_logic_op`] feature
     /// is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     LogicOp,
-    /// The [`kind`][1] of [`DepthClampEnable`][pipeline_state::DepthClampEnable].
+    /// The state associated with of [`DepthClampEnable`][pipeline_state::DepthClampEnable].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_depth_clamp_enable`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     DepthClampEnable,
-    /// The [`kind`][1] of [`PolygonMode`][pipeline_state::PolygonMode].
+    /// The state associated with of [`PolygonMode`][pipeline_state::PolygonMode].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_polygon_mode`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     PolygonMode,
-    /// The [`kind`][1] of [`RasterizationSamples`][pipeline_state::RasterizationSamples].
+    /// The state associated with of [`RasterizationSamples`][pipeline_state::RasterizationSamples].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_rasterization_samples`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     RasterizationSamples,
-    /// The [`kind`][1] of [`SampleMask`][pipeline_state::SampleMask].
+    /// The state associated with of [`SampleMask`][pipeline_state::SampleMask].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_rasterization_samples`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     SampleMask,
-    /// The [`kind`][1] of [`AlphaToCoverageEnable`][pipeline_state::AlphaToCoverageEnable].
+    /// The state associated with of [`AlphaToCoverageEnable`][pipeline_state::AlphaToCoverageEnable].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_alpha_to_coverage_enable`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     AlphaToCoverageEnable,
-    /// The [`kind`][1] of [`AlphaToOneEnable`][pipeline_state::AlphaToOneEnable].
+    /// The state associated with of [`AlphaToOneEnable`][pipeline_state::AlphaToOneEnable].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_alpha_to_one_enable`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     AlphaToOneEnable,
-    /// The [`kind`][1] of [`LogicOpEnable`][pipeline_state::LogicOpEnable].
+    /// The state associated with of [`LogicOpEnable`][pipeline_state::LogicOpEnable].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_logic_op_enable`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     LogicOpEnable,
-    /// The [`kind`][1] of [`ColorBlendEnable`][pipeline_state::ColorBlendEnable].
+    /// The state associated with of [`ColorBlendEnable`][pipeline_state::ColorBlendEnable].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_color_blend_enable`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     ColorBlendEnable,
-    /// The [`kind`][1] of [`ColorBlendEquation`][pipeline_state::ColorBlendEquation].
+    /// The state associated with of [`ColorBlendEquation`][pipeline_state::ColorBlendEquation].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_color_blend_equation`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     ColorBlendEquation,
-    /// The [`kind`][1] of [`ColorWriteMask`][pipeline_state::ColorWriteMask].
+    /// The state associated with of [`ColorWriteMask`][pipeline_state::ColorWriteMask].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_color_write_mask`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     ColorWriteMask,
-    /// The [`kind`][1] of [`LineRasterizationMode`][pipeline_state::LineRasterizationMode].
+    /// The state associated with of [`LineRasterizationMode`][pipeline_state::LineRasterizationMode].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_line_rasterization_mode`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     LineRasterizationMode,
-    /// The [`kind`][1] of [`LineStippleEnable`][pipeline_state::LineStippleEnable].
+    /// The state associated with of [`LineStippleEnable`][pipeline_state::LineStippleEnable].
     ///
     /// This **can** be dynamic if the
     /// [`vk_ext::extended_dynamic_state3_line_stipple_enable`] feature is enabled.
-    ///
-    /// [1]: PipelineStateObject::KIND
     LineStippleEnable,
 }
 unsafe impl NoUninit for DynamicState {}
@@ -538,7 +470,7 @@ fn state_not_dynamic_err(state: &str) -> Error {
     )
 }
 
-/// Contains all available [`pipeline state objects`][PipelineStateObject].
+/// Contains pipeline state objects used in [`VertexPipeline`] and [`MeshPipeline`].
 pub mod pipeline_state {
     use super::*;
 
@@ -1163,7 +1095,7 @@ pub mod pipeline_state {
             /// Specifies the stencil operations of the front face.
             ///
             /// If this is set dynamically, a [`None`] value means that the operations are not
-            /// updated for the front facing state. Otherwise this **must** be `Some`
+            /// updated for the front facing state. Otherwise this **must** be `Some`.
             #[default(Some(default()), "Some(Default::default())")]
             pub front: Option<StencilOpState>,
             /// Specifies the stencil operations of the back face.
@@ -2323,6 +2255,10 @@ pub mod pipeline_state {
             ///   enabled, or if it is
             /// - [`RectangularSmooth`] the [`vk_14::stippled_smooth_lines`] feature **must** be
             ///   enabled.
+            ///
+            /// [`Rectangular`]: crate::LineRasterizationMode::Rectangular
+            /// [`Bresenham`]: crate::LineRasterizationMode::Bresenham
+            /// [`RectangularSmooth`]: crate::LineRasterizationMode::RectangularSmooth
             #[default(false, "false")]
             pub enable: bool,
         }

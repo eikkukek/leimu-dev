@@ -77,7 +77,7 @@ bitflags! {
         /// Specifies that the buffer **can** be used as a descriptor heap.
         ///
         /// Requires that the `descriptor_heap` feature is enabled.
-        const DESCRIPTOR_HEAP_EXT = vk::BufferUsageFlags2::DESCRIPTOR_HEAP_EXT.as_raw();
+        const DESCRIPTOR_HEAP = vk::BufferUsageFlags2::DESCRIPTOR_HEAP_EXT.as_raw();
     }
 }
 unsafe impl NoUninit for BufferUsages {}

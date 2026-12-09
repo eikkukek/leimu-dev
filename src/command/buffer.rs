@@ -129,6 +129,7 @@ pub struct CommandBuffer {
     pub(super) state_cache: Option<ResourceStateCache>,
     pub(super) is_executable: bool,
     pub(super) bound_vertex_pipelines: Vec<VertexPipeline>,
+    pub(super) bound_mesh_pipelines: Vec<MeshPipeline>,
     pub(super) descriptor_sets: Vec<DescriptorSet>,
     pub(super) tmp_alloc: FrameAlloc,
     is_polled: bool,
@@ -154,7 +155,7 @@ impl CommandBuffer {
                         .push_next(&mut semaphore_type),
                     cb,
                 )
-        }).expect("failed to create `vkSemaphore`");
+        }).expect("`vkCreateSemaphore` failed");
         Self {
             pool,
             tag: None,
@@ -169,6 +170,7 @@ impl CommandBuffer {
             is_polled: false,
             state_cache: Some(default()),
             bound_vertex_pipelines: vec![],
+            bound_mesh_pipelines: vec![],
             descriptor_sets: vec![],
             tmp_alloc: Arena::with_fallback(1 << 18)
                 .unwrap()
@@ -191,7 +193,7 @@ impl CommandBuffer {
             .create_semaphore(
                 &vk::SemaphoreCreateInfo::default(),
                 cb,
-            ).expect("failed to create `VkSemaphore`")
+            ).expect("`vkCreateSemaphore` failed")
         });
         self.binary_semaphore = Some(handle);
         self
@@ -206,7 +208,7 @@ impl CommandBuffer {
             .create_semaphore(
                 &vk::SemaphoreCreateInfo::default(),
                 cb,
-            ).expect("failed to create `VkSemaphore`")
+            ).expect("`vkCreateSemaphore` failed")
         });
         self.binary_semaphore = Some(handle);
         old
@@ -283,6 +285,7 @@ impl CommandBuffer {
                 .as_mut().unwrap()
                 .reset();
             self.bound_vertex_pipelines.clear();
+            self.bound_mesh_pipelines.clear();
             self.descriptor_sets.clear();
             self.tmp_alloc.clear();
             Ok(true)
@@ -299,7 +302,7 @@ impl CommandBuffer {
     /// - `timeout`: a timeout used for waiting for the command buffer to be unused.
     /// - `f`: the closure used to record commands. It takes a single argument
     ///   [`CommandBufferRecorder`], which can be used to call commands with command buffer.
-    pub fn start_recording(
+    pub fn record(
         &mut self,
         timeout: Duration,
     ) -> Result<CommandBufferRecorder<'_>, Error>

@@ -1,3 +1,5 @@
+#![doc(hidden)]
+
 use core::{
     ops::Deref,
     alloc::Allocator,

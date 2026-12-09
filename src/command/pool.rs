@@ -117,7 +117,7 @@ impl CommandPool {
                 &create_info,
                 cb,
             )
-        }).describe_err("failed to create `VkCommandPool`")?;
+        }).describe_err("`vkCreateCommandPool` failed")?;
         Ok(Self {
             inner: Inner {
                 tag: tag.map(Into::into),
@@ -219,7 +219,7 @@ impl CommandPool {
                             .level(vk::CommandBufferLevel::PRIMARY)
                             .command_buffer_count(new_primary.len() as u32),
                         new_primary,
-                    ).describe_err("failed to allocate command buffers")?;
+                    ).describe_err("`vkAllocateCommandBuffers` failed")?;
                 self.inner.device
                     .functions()
                     .allocate_command_buffers(
@@ -228,7 +228,7 @@ impl CommandPool {
                             .level(vk::CommandBufferLevel::SECONDARY)
                             .command_buffer_count(new_secondary.len() as u32),
                         new_secondary,
-                    ).describe_err("failed to allocate command buffers")?;
+                    ).describe_err("`vkAllocateCommandBuffers` failed")?;
             }
             DropGuard::dismiss(guard);
             unsafe {

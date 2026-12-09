@@ -6,10 +6,7 @@
 pub mod errors;
 
 pub(crate) mod sync;
-#[doc(hidden)]
-//pub mod marked;
 mod cow_in;
-//mod per_thread;
 pub mod sorted;
 pub mod iter;
 mod vk_callbacks;
@@ -38,7 +35,7 @@ mod surface;
 mod swapchain;
 mod shader;
 mod descriptor;
-//mod queries;
+mod queries;
 mod statics;
 
 pub(crate) mod macros;
@@ -50,8 +47,8 @@ pub use bytemuck;
 
 pub use errors::prelude::*;
 
-//pub use marked::MarkedVec;
 pub use sorted::Sorted;
+#[doc(hidden)]
 pub use cow_in::*;
 pub use string::CompactStr;
 pub use c_string::CompactCStr;
@@ -73,7 +70,7 @@ pub use image::*;
 pub use buffer::*;
 pub use surface::*;
 pub use swapchain::*;
-//pub use queries::*;
+pub use queries::*;
 pub use shader::*;
 pub use descriptor::*;
 
@@ -83,9 +80,8 @@ pub(crate) use const_name::ConstName;
 pub(crate) use ahash::AHashMap as HashMap;
 pub(crate) use ahash::AHashSet as HashSet;
 pub(crate) type IndexMap<K, V> = indexmap::IndexMap<K, V, ahash::RandomState>;
-pub(crate) type IndexSet<T> = indexmap::IndexSet<T, ahash::RandomState>;
+//pub(crate) type IndexSet<T> = indexmap::IndexSet<T, ahash::RandomState>;
 pub(crate) use statics::*;
-//pub(crate) use per_thread::PerThread;
 pub(crate) use macros::*;
 pub use spirv::include_spirv;
 /// A scalar type in a shader.
@@ -333,17 +329,5 @@ impl<T> NonNullExt<T> for ::core::ptr::NonNull<[T]> {
         unsafe {
             self.as_ref().iter()
         }
-    }
-}
-trait NonZeroOptionExt<T> {
-
-    fn unwrap_or_sentinel(self, sentinel: T) -> T;
-}
-
-impl NonZeroOptionExt<u32> for Option<core::num::NonZeroU32> {
-
-    #[inline]
-    fn unwrap_or_sentinel(self, sentinel: u32) -> u32 {
-        self.map(|n| n.get()).unwrap_or(sentinel)
     }
 }

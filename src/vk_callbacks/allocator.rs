@@ -319,6 +319,7 @@ impl Alloc {
     }
 
     pub fn log_stats(&self) {
+        #[allow(unused)]
         #[derive(Debug)]
         struct Stats {
             used_blocks: usize,

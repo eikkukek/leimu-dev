@@ -1853,7 +1853,7 @@ pub enum Format {
     D24_Unorm_S8_Uint = 129i32,
     #[doc = "# Format information"]
     #[doc = "- Class: `D32S8` (uncompressed)"]
-    #[doc = "- Aspects: `STENCIL`"]
+    #[doc = "- Aspects: `DEPTH | STENCIL`"]
     #[doc = "- Texel block size `5`"]
     #[doc = "- Texel block extent `(1, 1, 1)`"]
     #[doc = "- Texels per block `1`"]
@@ -2258,7 +2258,7 @@ pub enum Format {
     A4b4g4r4_Unorm_Pack16 = 1000340001i32,
     #[doc = "Requires enabling the [`maintenance5`][1] feature."]
     #[doc = ""]
-    #[doc = "[1]: vk_14::maintenance5"]
+    #[doc = "[1]: crate::vk_14::maintenance5"]
     #[doc = "# Format information"]
     #[doc = "- Class: `16-bit` (uncompressed)"]
     #[doc = "- Aspects: `COLOR`"]
@@ -2268,7 +2268,7 @@ pub enum Format {
     A1b5g5r5_Unorm_Pack16 = 1000470000i32,
     #[doc = "Requires enabling the [`maintenance5`][1] feature."]
     #[doc = ""]
-    #[doc = "[1]: vk_14::maintenance5"]
+    #[doc = "[1]: crate::vk_14::maintenance5"]
     #[doc = "# Format information"]
     #[doc = "- Class: `8-bit alpha` (uncompressed)"]
     #[doc = "- Aspects: `COLOR`"]
@@ -3414,7 +3414,7 @@ static CORE_INFOS: [FormatInfo; 185usize] = [
         name: "D32_Sfloat_S8_Uint",
         compatibility: &COMPATIBILITY[18usize],
         numeric_color: None,
-        numeric_depth: None,
+        numeric_depth: Some(NumericFormat::Sfloat),
         numeric_stencil: Some(NumericFormat::Uint),
         is_compressed: false,
     },

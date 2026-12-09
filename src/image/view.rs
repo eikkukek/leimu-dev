@@ -78,13 +78,11 @@ impl<T> HasImageViewExt for T
 ///     - [`STORAGE`],
 ///     - [`COLOR_ATTACHMENT`],
 ///     - [`DEPTH_STENCIL_ATTACHMENT`], or
-///     - [`INPUT_ATTACHMENT`].
 ///
 /// [`SAMPLED`]: ImageUsages::SAMPLED
 /// [`STORAGE`]: ImageUsages::STORAGE
 /// [`COLOR_ATTACHMENT`]: ImageUsages::COLOR_ATTACHMENT
 /// [`DEPTH_STENCIL_ATTACHMENT`]: ImageUsages::DEPTH_STENCIL_ATTACHMENT
-/// [`INPUT_ATTACHMENT`]: ImageUsages::INPUT_ATTACHMENT
 pub type ImageViewAttributes<'a> = attributes::ImageViewAttributes<&'a str>;
 
 impl ImageViewAttributes<'_> {
@@ -403,7 +401,7 @@ impl ImageView
         let handle = image.device().use_allocation_callbacks(|cb| unsafe { image.device()
             .functions()
             .create_image_view(&create_info, cb)
-            .describe_err("failed to create `VkImageView`")
+            .describe_err("`vkCreateImageView` failed")
         })?;
         let guard = DropGuard::new((&image, handle),
             |(image, handle)| unsafe {

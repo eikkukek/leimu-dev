@@ -191,11 +191,13 @@ pub struct ImageSubresourceRange {
     /// - this **must** be less than the computed depth of the image's [extent] at
     ///   [`base_mip_level`].
     ///
+    /// [`Dim2`]: ImageViewDim::Dim2
+    /// [`Dim2Array`]: ImageViewDim::Dim2Array
     /// [number of layers]: ImageAttributes::array_layers
     /// [extent]: ImageAttributes::extent
     /// [`base_mip_level`]: Self::base_mip_level
     pub base_array_layer: u32,
-    /// Specifies that number of array layers from [`base_array_layer`][1] included in this range.
+    /// Specifies that number of array layers from [`base_array_layer`] included in this range.
     ///
     /// A `None` value specifies the rest of the available layers (or depth).
     ///
@@ -208,9 +210,12 @@ pub struct ImageSubresourceRange {
     ///   - `base_array_layer + layer_count` **must** be less than or equal to the computed depth of
     ///     the image's [extent] at [`base_mip_level`].
     ///
+    /// [`Dim2`]: ImageViewDim::Dim2
+    /// [`Dim2Array`]: ImageViewDim::Dim2Array
     /// [number of layers]: ImageAttributes::array_layers
     /// [extent]: ImageAttributes::extent
     /// [`base_mip_level`]: Self::base_mip_level
+    /// [`base_array_layer`]: Self::base_array_layer
     pub layer_count: Option<NonZeroU32>,
 }
 impl ImageSubresourceRange {

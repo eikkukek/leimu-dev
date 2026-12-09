@@ -984,11 +984,11 @@ pub struct RenderPassAttributes<'a, 'b> {
     /// # Valid usage
     /// In addition to the [valid usages] of in `ColorAttachment`:
     /// - Each color attachment **must** have the same number of samples, and that number **must**
-    ///   be the same as the number of samples in [`depth_stencil_attachments`], and
+    ///   be the same as the number of samples in [`depth_stencil_attachment`], and
     /// - the sample count of these attachments **must** be contained in
     ///   [`GpuLimits::framebuffer_color_samples`]
     ///
-    /// [`depth_stencil_attachments`]: Self::depth_stencil_attachments
+    /// [`depth_stencil_attachment`]: Self::depth_stencil_attachment
     /// [valid usages]: ColorAttachment#valid-usage
     pub color_attachments: &'a [ColorAttachment<'b>],
     /// Specifies the depth and stencil attachments.
@@ -1011,6 +1011,11 @@ enum BoundPipeline<'a> {
         bound_vertex_buffers: bool,
         bound_index_buffer: bool,
     },
+    Mesh {
+        pipeline: &'a MeshPipeline,
+        ctx: PipelineStateContext<'a>,
+        descriptor_status: FixedVec32<DescriptorSetStatus<'a>, &'a dyn Allocator>,
+    }
 }
 
 impl<'a> BoundPipeline<'a> {
@@ -1063,23 +1068,58 @@ impl<'a> BoundPipeline<'a> {
         }
     }
 
-    #[inline]
-    fn ctx_and_desc_status(&self) -> Option<(
-        &PipelineStateContext<'a>,
-        &[DescriptorSetStatus],
-    )> {
-        let Self::Vertex { ctx, descriptor_status, .. } = self else {
-            None?
+    fn mesh(
+        pipeline: &'a MeshPipeline,
+        alloc: &'a dyn Allocator
+    ) -> Self {
+        let ctx = PipelineStateContext {
+            inner: PipelineStateContextInner::Dynamic(PipelineStateContextDynamic {
+                dynamic_states: pipeline.dynamic_state(),
+            }),
+            color_attachment_count: pipeline.color_formats().len() as u32,
+            line_rasterization_mode: pipeline.initial_state().line_rasterization_mode.mode,
+            stippled_lines: pipeline.initial_state().line_stipple_enable.enable,
+            vertex_input_variables: &[],
+            deny_non_zero_first_instance: false,
         };
-        Some((ctx, descriptor_status))
+        let layout = pipeline.layout();
+        let mut descriptor_status = FixedVec32::with_capacity_in(
+            layout.set_layouts().len() as u32,
+            alloc
+        ).expect("allocation with `alloc` failed");
+        for (set, count) in layout
+            .bindings_per_set()
+            .iter().copied().enumerate_u32()
+        {
+            let mut bindings = FixedVec32::with_capacity_in(
+                count,
+                alloc
+            ).expect("allocation with `alloc` failed");
+            bindings.extend(layout.resources()
+                .iter()
+                .filter_map(|r| (r.set == set).then_some(DescriptorBindingStatus {
+                    binding: r.binding,
+                    is_bound: false,
+                }))
+            );
+            descriptor_status.push(DescriptorSetStatus {
+                bindings,
+            });
+        }
+        Self::Mesh {
+            pipeline,
+            ctx,
+            descriptor_status,
+        }
     }
 
     #[inline]
     fn ctx_mut(&mut self) -> Option<&mut PipelineStateContext<'a>> {
-        let Self::Vertex { ctx, .. } = self else {
-            None?
-        };
-        Some(ctx)
+        match self {
+            Self::Vertex { ctx, .. } |
+            Self::Mesh { ctx, .. } => Some(ctx),
+            Self::None => None,
+        }
     }
 }
 
@@ -1375,6 +1415,7 @@ impl<'a, 'b, 'buffer> Drop for ActiveRenderPass<'a, 'b, 'buffer> {
 
 impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
 
+    /// Binds a [`VertexPipeline`] to the command buffer.
     pub fn bind_vertex_pipeline(
         &mut self,
         pipeline: &'b VertexPipeline,
@@ -1512,6 +1553,140 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
             .unwrap();
         self.recorder.command_buffer.bound_vertex_pipelines.push(pipeline.clone());
         self.bound_pipeline = BoundPipeline::vertex(pipeline, alloc);
+        Ok(())
+    }
+
+    /// Binds a [`MeshPipeline`] to the command buffer.
+    pub fn bind_mesh_pipeline(
+        &mut self,
+        pipeline: &'b MeshPipeline,
+    ) -> Result<(), Error> {
+        let alloc = *self.color_attachments.allocator();
+        let color_formats = pipeline.color_formats();
+        if color_formats.len() != self.color_attachments.len() as usize {
+            Err(err!(
+                "mismatched color attachment count: pipeline has `{}` attachments, but render pass has `{}` attachments",
+                color_formats.len(),
+                self.color_attachments.len(),
+            ))?
+        }
+        for (i, (a, b)) in self
+            .color_attachments
+            .iter()
+            .map(|attachment| attachment.image_view.format())
+            .zip(color_formats.iter().copied())
+            .enumerate()
+        {
+            if a != b {
+                Err(err!(
+                    "mismatched color format at index `{i}`: pipeline format is `{b}`, but render pass format is `{a}`"
+                ))?
+            }
+        }
+        let depth_format = pipeline.depth_format();
+        let stencil_format = pipeline.stencil_format();
+        match self.depth_stencil_attachment.inner {
+            DepthStencilInternal::None => {},
+            DepthStencilInternal::Depth { image_view, .. } => {
+                if depth_format != image_view.format() {
+                    Err(err!(
+                        "the depth attachment format of the render pass is `{}`, but pipeline depth format is `{}`",
+                        image_view.format(),
+                        depth_format,
+                    ))?
+                }
+            },
+            DepthStencilInternal::Stencil { image_view, .. } => {
+                if stencil_format != image_view.format() {
+                    Err(err!(
+                        "the stencil attachment format of the render pass is `{}`, but pipeline stencil format is `{}`",
+                        image_view.format(),
+                        stencil_format,
+                    ))?
+                }
+            },
+            DepthStencilInternal::DepthStencil { image_view, .. } => {
+                let format = image_view.format();
+                if depth_format != format {
+                    Err(err!(
+                        "the depth attachment format of the render pass is `{}`, but pipeline depth format is `{}`",
+                        image_view.format(),
+                        depth_format,
+                    ))?
+                }
+                if stencil_format != format {
+                    Err(err!(
+                        "the stencil attachment format of the render pass is `{}`, but pipeline stencil format is `{}`",
+                        image_view.format(),
+                        stencil_format,
+                    ))?
+                }
+            },
+        }
+        if let Some(view_mask) = pipeline.view_mask() {
+            if let RenderLayers::Mask(pass_mask) = self.layers {
+                if view_mask != pass_mask {
+                    Err(err!(
+                        "pipeline view mask `{view_mask}` is not equal to render pass view mask `{pass_mask}`",
+                    ))?
+                }
+            } else {
+                Err(err!(
+                    "pipeline view mask is `{view_mask}`, but render pass view mask is `0`",
+                ))?
+            }
+        } else if let RenderLayers::Mask(pass_mask) = self.layers {
+            Err(err!(
+                "pipeline view mask is `0`, but render pass view mask is `{pass_mask}`",
+            ))?
+        }
+        let command_buffer = &*self.recorder.command_buffer;
+        let device = command_buffer.device();
+        let handle = command_buffer.handle();
+        unsafe {
+            device.functions()
+                .cmd_bind_pipeline(
+                    handle,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    pipeline.handle(),
+                );
+            pipeline.initial_state()
+                .cmd_set_initial(
+                    command_buffer,
+                    pipeline.dynamic_state(),
+                    alloc,
+                );
+            let render_area = self.render_area;
+            device.functions()
+                .cmd_set_viewport_with_count(
+                    command_buffer.handle(),
+                    &[vk::Viewport {
+                        x: render_area.offset_x as f32,
+                        y: render_area.offset_y as f32,
+                        width: render_area.width as f32,
+                        height: render_area.height as f32,
+                        min_depth: 0.0,
+                        max_depth: 1.0,
+                    }]
+                );
+            device.functions()
+                .cmd_set_scissor_with_count(
+                    command_buffer.handle(),
+                    &[vk::Rect2D {
+                        offset: vk::Offset2D {
+                            x: render_area.offset_x as i32,
+                            y: render_area.offset_y as i32,
+                        },
+                        extent: vk::Extent2D {
+                            width: render_area.width,
+                            height: render_area.height,
+                        },
+                    }]
+                );
+        }
+        self.binding_strides = FixedVec32::new_in(alloc);
+        self.recorder.command_buffer.bound_mesh_pipelines.push(pipeline.clone());
+        self.bound_pipeline = BoundPipeline::mesh(pipeline, alloc);
         Ok(())
     }
 
@@ -1940,6 +2115,141 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
                 );
         }
         Ok(())
+    }
+
+    /// Draws mesh tasks using a [`MeshPipeline`].
+    ///
+    /// # Valid usage
+    /// - A [`MeshPipeline`] **must** be currently bound.
+    /// - All bindings in all sets of the current [`PipelineLayout`] **must** have been bound.
+    pub fn draw_mesh_tasks(
+        &self,
+        group_count_x: u32,
+        group_count_y: u32,
+        group_count_z: u32,
+    ) -> Result<(), Error> {
+        let BoundPipeline::Mesh { pipeline, descriptor_status, .. }
+            = &self.bound_pipeline
+        else {
+            Err(err!(
+                "mesh pipeline not bound"
+            ))?
+        };
+        let PipelineLayoutTypeInner::Mesh { task, .. } = pipeline
+            .layout()
+            .ty().inner()
+        else {
+            unreachable!()
+        };
+        let has_task = task.is_some();
+        if let Some((set_index, binding)) = descriptor_status.iter()
+            .enumerate_u32()
+            .find_map(|(set_index, status)| status
+                .iter()
+                .find_map(|s| (!s.is_bound).then_some((set_index, s.binding))
+            ))
+        {
+            Err(err!(
+                "no resource bound in binding `{}` in set `{}`",
+                binding, set_index,
+            ))?
+        }
+        let command_buffer = self.recorder
+            .command_buffer
+            .handle();
+        let device = self
+            .recorder
+            .command_buffer
+            .device();
+        let feature = device
+            .get_feature(vk_ext::mesh_shader::NAME)
+            .unwrap();
+        let ([x, y, z], total_count) = if has_task {
+            (feature.0.max_task_work_group_count, feature.0.max_task_work_group_total_count) 
+        } else {
+            (feature.0.max_mesh_work_group_count, feature.0.max_mesh_work_group_total_count) 
+        };
+        if x < group_count_x {
+            Err(err!(
+                "`group_count_x` `{group_count_x}` is greater than the maximum count `{x}`",
+            ))?
+        }
+        if y < group_count_y {
+            Err(err!(
+                "`group_count_y` `{group_count_y}` is greater than the maximum count `{y}`",
+            ))?
+        }
+        if z < group_count_z {
+            Err(err!(
+                "`group_count_z` `{group_count_z}` is greater than the maximum count `{z}`",
+            ))?
+        }
+        if group_count_x * group_count_y * group_count_z > total_count {
+            Err(err!(
+                "the product of group counts is greater than the maximum total count `{total_count}`",
+            ))?
+        }
+        unsafe {
+            feature.1.get(device)
+                .cmd_draw_mesh_tasks(
+                    command_buffer,
+                    group_count_x, group_count_y, group_count_z
+                );
+        }
+        Ok(())
+    }
+
+    fn set_state_dynamic(
+        &mut self,
+        state: impl PipelineStateObject,
+    ) -> Result<(), Error> {
+        let ctx = self.bound_pipeline
+            .ctx_mut()
+            .ok_or_else(|| err!("no pipeline bound"))?;
+        let command_buffer = &self.recorder.command_buffer;
+        state.check_validity(command_buffer.device(), ctx)?;
+        unsafe {
+            state.cmd_set_dynamic(
+                command_buffer.device(),
+                command_buffer,
+                self.allocator(),
+            );
+        }
+        Ok(())
+    }
+    
+    /// Sets the [`CullMode`] pipeline state dynamically.
+    ///
+    /// # Valid usage
+    /// - A pipeline **must** be bound.
+    /// - The pipeline **must** have been created with a dynamic [`CullMode`] state.
+    ///
+    /// [`CullMode`]: pipeline_state::CullMode
+    pub fn set_cull_mode(
+        &mut self,
+        mode: CullMode,
+    ) -> Result<(), Error> {
+        self.set_state_dynamic(pipeline_state::CullMode {
+            mode,
+        })
+    }
+
+    /// Sets the [`StencilOp`] pipeline state dynamically.
+    ///
+    /// # Valid usage
+    /// - A pipeline **must** be bound.
+    /// - The pipeline **must** have been created with a dynamic [`StencilOp`] state.
+    ///
+    /// [`StencilOp`]: pipeline_state::StencilOp
+    pub fn set_stencil_op_state(
+        &mut self,
+        front: Option<StencilOpState>,
+        back: Option<StencilOpState>
+    ) -> Result<(), Error> {
+        self.set_state_dynamic(pipeline_state::StencilOp {
+            front,
+            back,
+        })
     }
 }
 

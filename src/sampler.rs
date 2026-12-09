@@ -225,7 +225,7 @@ impl Sampler {
         let handle = device.use_allocation_callbacks(|cb| unsafe { device
             .functions()
             .create_sampler(&create_info, cb)
-        }).describe_err("Failed to create `VkSampler`")?;
+        }).describe_err("`vkCreateSampler` failed")?;
         if let Some(tag) = attributes.tag {
             log::trace!("created `Sampler` `{tag}`");
         }

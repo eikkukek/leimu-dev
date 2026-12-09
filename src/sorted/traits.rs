@@ -1,3 +1,5 @@
+use core::hash::{Hash, self};
+
 use super::*;
 
 /// A trait used by [`Sorted`] that is used to extract a [`Ord`] key.
@@ -23,7 +25,7 @@ impl<T: Ord> SortByKey for T {
 }
 
 #[repr(transparent)]
-#[derive(Clone, Hash)]
+#[derive(Clone)]
 pub(super) struct SortByKeyWrap<T>(pub T);
 
 impl<T> PartialEq for SortByKeyWrap<T>
@@ -60,5 +62,15 @@ impl<T> Ord for SortByKeyWrap<T>
     #[inline]
     fn cmp(&self, other: &Self) -> Ordering {
         self.0.key().cmp(other.0.key())
+    }
+}
+
+impl<T> Hash for SortByKeyWrap<T>
+    where
+        T: Hash
+{
+    #[inline]
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
     }
 }

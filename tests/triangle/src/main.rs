@@ -300,7 +300,7 @@ fn main() -> Result<(), leimu::AnyError> {
                     continue
                 },
             };
-            let mut recorder = command_buffer.start_recording(
+            let mut recorder = command_buffer.record(
                 leimu::duration_from_secs(1.0),
             )?;
             let extent = swapchain_image.extent();

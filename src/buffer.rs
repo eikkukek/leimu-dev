@@ -192,7 +192,7 @@ impl Buffer
                     &create_info,
                     cb,
                 )
-        }).describe_err("failed to create `VkBuffer`")?;
+        }).describe_err("`vkCreateBuffer` failed")?;
         let mut guard = DropGuard::new((&device, handle, None, None),
             |(device, handle, memory, semaphore)| unsafe {
                 device.use_allocation_callbacks(|allocator| {
@@ -224,7 +224,7 @@ impl Buffer
                         .push_next(&mut timeline_info),
                         allocator
                     )
-        }).describe_err("failed to create `VkSemaphore`")?;
+        }).expect("`vkCreateSemaphore` failed");
         guard.3 = Some(semaphore_handle);
         let memory_requirements = unsafe {
             device.functions()
@@ -244,7 +244,7 @@ impl Buffer
                     handle,
                     memory.handle,
                     memory.offset
-                ).describe_err("failed to bind buffer memory")?
+                ).describe_err("`vkBindBufferMemory` failed")?
         }
         let mut inner = NonNull::dangling();
         let mut tag_ptr = None;
@@ -408,7 +408,7 @@ impl Buffer
     /// # Returns
     /// Returns `Ok(true)` if the mapping was successful and the closure was ran successfully, or
     /// `Ok(false)` if `timeout` was reached. Otherwise returns an `Err` if the closure failed,
-    /// [validation failed] or a Vulkan error occurred.
+    /// validation failed or a Vulkan error occurred.
     ///
     /// # Valid usage
     /// - The buffer memory backing **must** be mappable (e.g. by specifying `HostVisible*`
@@ -416,7 +416,6 @@ impl Buffer
     ///   memory type, but you should **not** rely on that.
     ///
     /// [1]: MemoryType::DeviceLocal
-    /// [validation failed]: Buffer#method.map#valid-usage
     #[inline]
     pub fn map<F>(
         &self,
@@ -480,15 +479,13 @@ impl Buffer
                     .offset(memory.offset)
                     .size(memory.size);
                 unsafe {
-                    if let Err(err) = device
+                    device
                         .functions()
                         .invalidate_mapped_memory_ranges(&[memory_range])
-                    {
-                        Err(Error::new(Some(err), "failed to invalidate memory ranges"))?
-                    }
+                        .map_err(|err| Error::new(Some(err), "`vkInvalidateMappedMemoryRanges` failed"))?;
                 }
                 let mapped = MappedBuffer {
-                    buffer: self,
+                    _buffer: self,
                     ptr: NonNull::new(ptr).unwrap().cast(),
                     range: memory.size,
                     mode: map_mode,
@@ -498,12 +495,12 @@ impl Buffer
                     device
                         .functions()
                         .flush_mapped_memory_ranges(&[memory_range])
-                        .unwrap()
+                        .map_err(|err| Error::new(Some(err), "`vkFlushMappedMemoryRanges` failed"))?;
                 }
                 Ok(true)
             },
             Err(err) => {
-                Err(Error::new(Some(err), "failed to map `VkMemory`"))
+                Err(Error::new(Some(err), "`vkMapMemory` failed"))
             },
         }
     }

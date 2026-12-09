@@ -565,7 +565,7 @@ impl Feature {
                 let get_fns: syn::Ident = syn::parse_str(&functions.get_fns).unwrap();
                 let (make_fns, name_fns) = match &functions.fns {
                     Fns::All => (quote! {
-                        ExtensionFunctions::<#base>(#get_fns as fn(&Device) -> #base),
+                        ExtensionFunctions::<#base>(#get_fns as fn(&Device) -> #base)
                     }, quote! { ExtensionFunctions<#base> }),
                     Fns::Fns(fns) => {
                         fn_def = Some(process_fns(&base, fns));
