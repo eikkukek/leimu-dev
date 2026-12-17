@@ -1,7 +1,8 @@
 mod cache;
+mod state;
 mod vertex;
 mod mesh;
-mod state;
+mod compute;
 
 use core::num::NonZeroU32;
 
@@ -11,6 +12,7 @@ pub use cache::*;
 pub use state::*;
 pub use vertex::*;
 pub use mesh::*;
+pub use compute::*;
 
 /// Specifies the formats of attachments for a graphics pipeline.
 #[derive(Default, Clone, Copy)]

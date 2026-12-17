@@ -1,16 +1,20 @@
 use core::{
     slice,
     num::NonZeroU32,
+    ptr::NonNull,
+    str,
+    alloc,
 };
 
 use tuhka::vk;
 
 use crate::*;
-use sync::Arc;
 use mem::alloc_vec::FixedVec32;
+use mem::pack::pack_block;
+use sync::atomic::AtomicU64;
 
 super::make_state! {
-    /// Specifies the initial state of traditional vertex pipeline and whether each state is
+    /// Specifies the initial state of a traditional vertex pipeline and whether each state is
     /// dynamic.
     ///
     /// # Valid usage
@@ -103,17 +107,43 @@ pub struct VertexPipelineAttributes<'a> {
     pub vertex_input_binding_stride_dynamic: bool,
 }
 
+impl VertexPipelineAttributes<'_> {
+
+    /// Calculates how much extra (CPU) memory the created [`VertexPipeline`] will allocate.
+    ///
+    /// Note that this does not count the size of [`Self::initial_state`].
+    pub fn calculate_allocation_size(&self) -> usize {
+        size_of::<Inner>()
+        + self.tag.map(|t| t.len()).unwrap_or(0)
+        + size_of_val(self.render_formats.color)
+    }
+}
+
 struct Inner {
     device: Device,
+    tag: Option<NonNull<[u8]>>,
+    ref_count: AtomicU64,
     handle: vk::Pipeline,
     initial_state: VertexPipelineStateOwned,
     dynamic_states: PipelineDynamicStates,
-    color_formats: Box<[Format]>,
+    color_formats: NonNull<[Format]>,
     depth_format: Format,
     stencil_format: Format,
     view_mask: Option<NonZeroU32>,
     layout: PipelineLayout,
     deny_non_zero_first_instance: bool,
+    pack_layout: alloc::Layout,
+}
+
+impl Inner {
+
+    #[inline]
+    fn tag(&self) -> Option<&str> {
+        let tag = self.tag?;
+        unsafe {
+            Some(str::from_utf8_unchecked(tag.as_ref()))
+        }
+    }
 }
 
 impl Drop for Inner {
@@ -126,18 +156,29 @@ impl Drop for Inner {
                     self.handle,
                     cb,
                 );
-        })
+        });
+        if let Some(tag) =  self.tag {
+            let tag = unsafe {
+                str::from_utf8_unchecked(tag.as_ref())
+            };
+            log::trace!("destroyed `VertexPipeline` `{tag}`");
+        }
     }
 }
 
 /// A traditional vertex shader based graphics pipeline.
 ///
 /// To create this pipeline, use [`Device::create_vertex_pipeline`].
-#[derive(Clone)]
 #[must_use]
 pub struct VertexPipeline {
-    inner: Arc<Inner>,
+    inner: NonNull<Inner>,
+    alloc: AnyAllocator,
 }
+
+__ref_counted!(VertexPipeline);
+
+unsafe impl Send for VertexPipeline {}
+unsafe impl Sync for VertexPipeline {}
 
 impl VertexPipeline {
 
@@ -146,13 +187,19 @@ impl VertexPipeline {
         attributes: VertexPipelineAttributes<'_>,
         pipeline_layout: PipelineLayout,
         cache: Option<PipelineCache>,
+        alloc: AnyAllocator,
         tmp_alloc: &impl Allocator,
     ) -> Result<Self, GraphicsPipelineError> {
+        if let Some(tag) = attributes.tag {
+            log::trace!("validating `VertexPipeline` `{tag}`");
+        }
         let PipelineLayoutTypeInner::Vertex { vertex, fragment } = pipeline_layout
             .ty()
             .inner()
         else {
-            return Err(GraphicsPipelineError::MismatchedPipelineLayoutType);
+            return Err(GraphicsPipelineError::MismatchedPipelineLayoutType {
+                expected: "vertex"
+            });
         };
         let mut specialization_map_entries = FixedVec32::<
             Box<[vk::SpecializationMapEntry], _>, _
@@ -587,39 +634,85 @@ impl VertexPipeline {
         };
         let deny_non_zero_instance = ctx.deny_non_zero_first_instance;
         drop(shader_stage_infos);
-        Ok(Self { inner: Inner {
-            device,
-            handle,
-            initial_state: VertexPipelineStateOwned::new(
-                initial_state,
-                AnyAllocator::Global,
-            ).unwrap(),
-            dynamic_states: dynamic_states
-                .into_iter()
-                .collect(),
-            color_formats: attributes
-                .render_formats
-                .color
-                .iter().copied()
-                .collect(),
-            depth_format: attributes
-                .render_formats
-                .depth,
-            stencil_format: attributes
-                .render_formats
-                .stencil,
-            view_mask: attributes
-                .render_formats
-                .view_mask,
-            layout: pipeline_layout,
-            deny_non_zero_first_instance: deny_non_zero_instance,
-        }.arced()})
+        let mut inner_ptr = NonNull::dangling();
+        let mut color_formats_ptr = NonNull::dangling();
+        let pack_allocation = util::pack_alloc_maybe_tag::<2, 3>(
+            [
+                pack_block(&mut inner_ptr, 1).unwrap(),
+                pack_block(&mut color_formats_ptr, attributes.render_formats.color.len()).unwrap(),
+            ],
+            attributes.tag,
+            &alloc,
+        ).expect("allocation with `alloc` failed");
+        assert_eq!(pack_allocation.allocation.0.addr(), inner_ptr.addr());
+        if let Some(tag) = attributes.tag {
+            log::trace!("created `VertexPipeline` `{tag}`");
+        }
+        unsafe {
+            let color_formats = attributes.render_formats.color;
+            color_formats
+                .as_ptr()
+                .copy_to_nonoverlapping(
+                    color_formats_ptr.as_ptr(),
+                    color_formats.len()
+                );
+            inner_ptr.write(Inner {
+                device,
+                tag: pack_allocation.tag,
+                ref_count: AtomicU64::new(1),
+                handle,
+                initial_state: VertexPipelineStateOwned::new(
+                    initial_state,
+                    alloc.clone(),
+                ).expect("allocation with `alloc` failed"),
+                dynamic_states: dynamic_states
+                    .into_iter()
+                    .collect(),
+                color_formats: NonNull::slice_from_raw_parts(
+                    color_formats_ptr,
+                    color_formats.len()
+                ),
+                depth_format: attributes
+                    .render_formats
+                    .depth,
+                stencil_format: attributes
+                    .render_formats
+                    .stencil,
+                view_mask: attributes
+                    .render_formats
+                    .view_mask,
+                layout: pipeline_layout,
+                deny_non_zero_first_instance: deny_non_zero_instance,
+                pack_layout: pack_allocation.allocation.1,
+            });
+        } 
+        Ok(Self {
+            inner: inner_ptr,
+            alloc,
+        })
+    }
+
+    #[inline]
+    unsafe fn inner(&self) -> &Inner {
+        unsafe {
+            self.inner.as_ref()
+        }
+    }
+
+    /// Returns the tag assigned to this pipeline.
+    #[inline]
+    pub fn tag(&self) -> Option<&str> {
+        unsafe {
+            self.inner().tag()
+        }
     }
     
     /// Returns the [`PipelineLayout`] used to create this pipeline.
     #[inline]
     pub fn layout(&self) -> &PipelineLayout {
-        &self.inner.layout
+        unsafe {
+            &self.inner().layout
+        }
     }
 
     /// Returns the initial state of this pipeline.
@@ -627,48 +720,64 @@ impl VertexPipeline {
     /// This is the state the pipeline will have when it is bound to a command buffer.
     #[inline]
     pub fn initial_state(&self) -> &VertexPipelineStateOwned {
-        &self.inner.initial_state
+        unsafe {
+            &self.inner().initial_state
+        }
     }
 
     /// Returns all dynamic state of the pipeline.
     #[inline]
     pub fn dynamic_state(&self) -> &PipelineDynamicStates {
-        &self.inner.dynamic_states
+        unsafe {
+            &self.inner().dynamic_states
+        }
     }
 
     /// Returns a slice over the color attachment formats of this this pipeline.
     #[inline]
     pub fn color_formats(&self) -> &[Format] {
-        &self.inner.color_formats
+        unsafe {
+            self.inner().color_formats.as_ref()
+        }
     }
 
     /// Returns the depth format of this pipeline.
     #[inline]
     pub fn depth_format(&self) -> Format {
-        self.inner.depth_format
+        unsafe {
+            self.inner().depth_format
+        }
     }
 
     /// Returns the depth format of this pipeline.
     #[inline]
     pub fn stencil_format(&self) -> Format {
-        self.inner.stencil_format
+        unsafe {
+            self.inner().stencil_format
+        }
     }
 
     /// Returns the optional view mask specifying which attachments are active during rendering.
     #[inline]
     pub fn view_mask(&self) -> Option<NonZeroU32> {
-        self.inner.view_mask
+        unsafe {
+            self.inner().view_mask
+        }
     }
 
     #[inline]
     pub(crate) fn handle(&self) -> vk::Pipeline {
-        self.inner.handle
+        unsafe {
+            self.inner().handle
+        }
     }
 
     /// Returns a slice over vertex input variables.
     #[inline]
     pub fn vertex_input_variables(&self) -> &[UserDefinedVariable] {
-        let PipelineLayoutTypeInner::Vertex { vertex, .. } = self.inner.layout.ty().inner() else {
+        let PipelineLayoutTypeInner::Vertex { vertex, .. } =
+            (unsafe { self.inner().layout.ty().inner() })
+        else {
             unsafe {
                 core::hint::unreachable_unchecked()
             }
@@ -688,6 +797,10 @@ impl VertexPipeline {
     /// [2]: VertexInputBindingDescription::divisor
     #[inline]
     pub fn initial_deny_non_zero_first_instance(&self) -> bool {
-        self.inner.deny_non_zero_first_instance
+        unsafe {
+            self.inner().deny_non_zero_first_instance
+        }
     }
 }
+
+

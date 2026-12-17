@@ -100,7 +100,7 @@ pub struct ImageOffset {
     pub z: u32,
 }
 
-/// Specifies a single buffer-to-image copy used in [`copy_buffer_to_image`] and
+/// Specifies a single buffer-image copy region used in [`copy_buffer_to_image`].
 ///
 /// [`copy_buffer_to_image`]: CommandBufferRecorder::copy_buffer_to_image
 #[derive(Default, Clone, Copy)]
@@ -138,8 +138,213 @@ pub struct BufferImageCopy {
     /// The size in texels of the image to copy.
     pub image_extent: ImageExtent,
 }
+/// Specifies a single buffer-buffer copy region used in [`copy_buffer`].
+///
+/// [`copy_buffer`]: CommandBufferRecorder::copy_buffer
+#[derive(Clone, Copy)]
+pub struct BufferCopy {
+    /// The offset into the `src` buffer.
+    pub src_offset: DeviceSize,
+    /// The offset into the `dst` buffer.
+    pub dst_offset: DeviceSize,
+    /// The size of the region.
+    pub size: NonZeroDeviceSize,
+}
 
 impl CommandBufferRecorder<'_> {
+
+    /// Copies regions of buffer memory to regions of buffer memory.
+    ///
+    /// # Valid usage
+    /// - `src` **must** have the [`TRANSFER_SRC`] usage.
+    /// - `dst` **must** have the [`TRANSFER_DST`] usage.
+    /// - `copies` **must** contain at least one element.
+    /// - For each [`BufferCopy`] in `copies`:
+    ///     - `src_offset` **must** be less than `src.size()`, and
+    ///     - `dst_offset` **must** be less than `dst.size()`, and
+    ///     - `src_offset + size` **must** be less than or equal to `src.size()`, and
+    ///     - `dst_offset + size` **must** be less than or equal to `dst.size`, and
+    ///     - `dst_offset..dst_offset + size` **must** not overlap with any other element's
+    ///       `dst_offset..dst_offset + size`, and
+    ///     - if the source and destination buffers are equal:
+    ///         - `src_offset..src_offset + size` **must** not overlap with any
+    ///           `dst_offset..dst_offset + size` in `copies`
+    ///
+    /// [`TRANSFER_SRC`]: BufferUsages::TRANSFER_SRC
+    /// [`TRANSFER_DST`]: BufferUsages::TRANSFER_DST
+    pub fn copy_buffer(
+        &mut self,
+        src: &Buffer,
+        dst: &Buffer,
+        copies: &[BufferCopy],
+    ) -> Result<(), Error> {
+        if !src.usage()
+            .contains(BufferUsages::TRANSFER_SRC)
+        {
+            Err(err!(
+                "`src` doesn't have the `TRANSFER_SRC` usage"
+            ))?
+        }
+        if !dst.usage()
+            .contains(BufferUsages::TRANSFER_DST)
+        {
+            Err(err!(
+                "`dst` doesn't have the `TRANSFER_DST` usage"
+            ))?
+        }
+        if copies.is_empty() {
+            Err(err!(
+                "`copies.len()` is zero"
+            ))?
+        }
+        let queue_family_index = self
+            .command_buffer
+            .pool().queue().family_index();
+        let cache = self.command_buffer.state_cache
+            .as_mut()
+            .unwrap();
+        cache.insert_buffer(
+            src.clone(),
+            BufferState {
+                queue_family_index,
+                stage: vk::PipelineStageFlags2::COPY,
+                access: vk::AccessFlags2::TRANSFER_READ,
+            });
+        cache.insert_buffer(
+            dst.clone(),
+            BufferState {
+                queue_family_index,
+                stage: vk::PipelineStageFlags2::COPY,
+                access: vk::AccessFlags2::TRANSFER_WRITE,
+            });
+        if src.id() == dst.id() {
+            for (i, a) in copies
+                .iter()
+                .copied()
+                .enumerate()
+                .take(copies.len() - 1)
+            {
+                let a_src_start = a.src_offset;
+                let a_dst_start = a.dst_offset;
+                let a_src_end = a.src_offset + a.size.get();
+                let a_dst_end = a.dst_offset + a.size.get();
+                // check if `a` source overlaps with `a` destination.
+                if a_src_start < a_dst_end
+                    && a_dst_start < a_src_end
+                {
+                    Err(err!(
+                        "source and destination memory ranges overlap"
+                    ))?
+                }
+                for b in copies
+                    .iter()
+                    .copied()
+                    .skip(i + 1)
+                {
+                    let b_src_start = b.src_offset;
+                    let b_dst_start = b.dst_offset;
+                    let b_src_end = b.src_offset + b.size.get();
+                    let b_dst_end = b.dst_offset + b.size.get();
+                    // check if `a` source overlaps with `b` destination and if
+                    // `b` source overlaps with `a` destination
+                    if (a_src_start < b_dst_end
+                        && b_dst_start < a_src_end)
+                        || (b_src_start < a_dst_end
+                        && a_dst_start < b_src_end)
+                    {
+                        Err(err!(
+                            "source and destination memory ranges overlap"
+                        ))?
+                    }
+                    // check if `a` destination overlaps with `b` destination.
+                    if a_dst_start < b_dst_end
+                        && b_dst_start < a_dst_end
+                    {
+                        Err(err!(
+                            "destination memory ranges overlap"
+                        ))?
+                    }
+                }
+            }
+        } else {
+            for (i, a) in copies
+                .iter()
+                .copied()
+                .enumerate()
+                .take(copies.len() - 1)
+            {
+                let a_dst_start = a.dst_offset;
+                let a_dst_end = a.dst_offset + a.size.get();
+                for b in copies
+                    .iter()
+                    .copied()
+                    .skip(i + 1)
+                {
+                    let b_dst_start = b.dst_offset;
+                    let b_dst_end = b.dst_offset + b.size.get();
+                    // check if `a` destination overlaps with `b` destination.
+                    if a_dst_start < b_dst_end
+                        && b_dst_start < a_dst_end
+                    {
+                        Err(err!(
+                            "destination memory ranges overlap"
+                        ))?
+                    }
+                }
+            }
+        }
+        self.command_buffer
+            .device()
+            .use_tmp_arena(|tmp_alloc| {
+                let mut vk_copies = FixedVec32::with_capacity_in(
+                    copies.len() as u32,
+                    tmp_alloc,
+                ).unwrap();
+                let src_size = src.size();
+                let dst_size = dst.size();
+                for &copy in copies {
+                    if copy.src_offset >= src_size {
+                        Err(err!(
+                            "`src_offset` is greater than or equal to `src.size()`"
+                        ))?
+                    }
+                    if copy.dst_offset >= dst_size {
+                        Err(err!(
+                            "`dst_offset` is greater than or equal to `dst.size()`"
+                        ))?
+                    }
+                    if copy.src_offset + copy.size.get() > src_size {
+                        Err(err!(
+                            "`src_offset + size` is greater than `src.size()`"
+                        ))?
+                    }
+                    if copy.dst_offset + copy.size.get() > dst_size {
+                        Err(err!(
+                            "`dst_offset + size` is greater than `dst.size()`"
+                        ))?
+                    }
+                    vk_copies.push(vk::BufferCopy2 {
+                        src_offset: copy.src_offset,
+                        dst_offset: copy.dst_offset,
+                        size: copy.size.get(),
+                        ..Default::default()
+                    });
+                }
+                unsafe {
+                    self.command_buffer
+                        .device()
+                        .functions()
+                        .cmd_copy_buffer2(
+                            self.command_buffer.handle(),
+                            &vk::CopyBufferInfo2::default()
+                                .src_buffer(src.handle())
+                                .dst_buffer(dst.handle())
+                                .regions(&vk_copies)
+                        );
+                }
+                Ok(())
+            })
+    }
 
     /// Copies regions of buffer memory to regions of image memory.
     ///

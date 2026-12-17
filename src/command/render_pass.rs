@@ -435,7 +435,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
     /// # Valid usage
     /// - The [`Image`] of `image_view` **must** have been created with the
     ///   [`DEPTH_STENCIL_ATTACHMENT`] usage.
-    /// - `image_view` **must** have a [depth aspect].
+    /// - `image_view` **must** have only a [depth aspect].
     /// - If `resolve_attachment` is `Some`:
     ///     - the [`Image`] of `image_view` **must** have sample count greater than one, and
     ///     - the [`Image`] of the `image_view` used to create that attahment **must**
@@ -465,6 +465,11 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
         if !image_view.aspects().contains(ImageAspects::DEPTH) {
             Err(err!(
                 "`image_view` doesn't have a `DEPTH` aspect",
+            ))?
+        }
+        if image_view.aspects().contains(ImageAspects::STENCIL) {
+            Err(err!(
+                "`image_view` has a `STENCIL` aspect",
             ))?
         }
         if let Some(attachment) = &resolve_attachment
@@ -538,7 +543,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
     /// # Valid usage
     /// - The [`Image`] of `image_view` **must** have been created with the
     ///   [`DEPTH_STENCIL_ATTACHMENT`] usage.
-    /// - `image_view` **must** have a [stencil aspect].
+    /// - `image_view` **must** have only a [stencil aspect].
     /// - If `resolve_attachment` is `Some`:
     ///     - the [`Image`] of `image_view` **must** have sample count greater than one, and
     ///     - the [`Image`] of the `image_view` used to create that attahment **must**
@@ -569,6 +574,11 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
         if !image_view.aspects().contains(ImageAspects::STENCIL) {
             Err(err!(
                 "`image_view` doesn't have a `STENCIL` aspect",
+            ))?
+        }
+        if image_view.aspects().contains(ImageAspects::DEPTH) {
+            Err(err!(
+                "`image_view` has a `DEPTH` aspect",
             ))?
         }
         if let Some(attachment) = &resolve_attachment
@@ -965,7 +975,7 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
 /// [render pass]: CommandBufferRecorder::render_pass
 #[derive(Default)]
 pub struct RenderPassAttributes<'a, 'b> {
-    /// An optional tag of this render pass.
+    /// An optional debug tag of this render pass.
     pub tag: Option<&'b str>,
     /// The area rendered to.
     ///
@@ -1144,16 +1154,19 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
     /// # Valid usage
     /// In addition to the valid usages of [`RenderPassAttributes`]:
     /// - The queue of the command buffer **must** support graphics operations (its [queue flags]
-    ///   **must** contain the [GRAPHICS] bit).
+    ///   **must** contain the [`GRAPHICS`] bit).
     ///
     /// [queue flags]: DeviceQueue::flags
-    /// [GRAPHICS]: QueueFlags::GRAPHICS
+    /// [`GRAPHICS`]: QueueFlags::GRAPHICS
     pub fn render_pass<'b>(
         &mut self,
         attributes: RenderPassAttributes<'_, 'b>,
         alloc: Option<&'b dyn Allocator>,
     ) -> Result<ActiveRenderPass<'_, 'b, 'buffer>, Error>
     {
+        if let Some(tag) = &attributes.tag {
+            log::trace!("validating `render_pass` `{tag}`");
+        }
         if !self.command_buffer
             .pool()
             .queue()
@@ -1164,9 +1177,6 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
             ))?
         }
         let alloc = alloc.unwrap_or(&Global);
-        if let Some(tag) = &attributes.tag {
-            log::trace!("validating render pass `{tag}`");
-        }
         self.command_buffer.signal_sync_scope |= vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT;
         if attributes.render_area.width == 0 {
             Err(err!(
@@ -1313,9 +1323,6 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
         }.color_attachments(&color_attachments)
         .depth_attachment(depth_attachment.as_ref())
         .stencil_attachment(stencil_attachment.as_ref());
-        if let Some(tag) = &attributes.tag {
-            log::trace!("beginning render pass `{tag}`");
-        }
         unsafe {
             device
                 .functions()
@@ -1323,6 +1330,9 @@ impl<'buffer> CommandBufferRecorder<'buffer> {
                     self.command_buffer.handle(),
                     &rendering_info
                 );
+        }
+        if let Some(tag) = &attributes.tag {
+            log::trace!("begun `render_pass` `{tag}`");
         }
         self.command_buffer.state_cache = Some(state_cache);
         Ok(ActiveRenderPass {
@@ -1401,7 +1411,7 @@ impl<'a, 'b, 'buffer> Drop for ActiveRenderPass<'a, 'b, 'buffer> {
         unsafe {
             let handle = self.recorder.command_buffer.handle();
             if let Some(tag) = self.tag {
-                log::trace!("ending render pass `{tag}`");
+                log::trace!("ending `render_pass` `{tag}`");
             }
             self.recorder
                 .command_buffer
@@ -2260,11 +2270,15 @@ impl<'a, 'b, 'buffer> PipelineCommands<'b> for ActiveRenderPass<'a, 'b, 'buffer>
     }
 
     fn pipeline_layout(&self) -> Option<&PipelineLayout> {
-        let BoundPipeline::Vertex { pipeline, .. } = 
-        &self.bound_pipeline else {
-            None?
-        };
-        Some(pipeline.layout())
+        match &self.bound_pipeline {
+            BoundPipeline::Vertex { pipeline, .. } => {
+                Some(pipeline.layout())
+            },
+            BoundPipeline::Mesh { pipeline, .. } => {
+                Some(pipeline.layout())
+            },
+            BoundPipeline::None => None,
+        }
     }
 
     fn bind_point(&self) -> vk::PipelineBindPoint {
@@ -2280,10 +2294,12 @@ impl<'a, 'b, 'buffer> PipelineCommands<'b> for ActiveRenderPass<'a, 'b, 'buffer>
     }
 
     fn descriptor_status_mut(&mut self) -> &mut [DescriptorSetStatus<'b>] {
-        let BoundPipeline::Vertex { descriptor_status, .. } = 
-        &mut self.bound_pipeline else {
-            panic!("invalid usage of `PipelineCommands`")
-        };
-        descriptor_status
+        match &mut self.bound_pipeline {
+            BoundPipeline::Vertex { descriptor_status, ..}
+            | BoundPipeline::Mesh { descriptor_status, ..} =>
+                descriptor_status,
+            BoundPipeline::None => 
+                panic!("invalid usage of `PipelineCommands`")
+        }
     }
 }

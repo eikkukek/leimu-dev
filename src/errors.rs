@@ -545,7 +545,7 @@ pub(super) mod prelude {
             /// The invalid descriptor type.
             descriptor_type: DescriptorType,
         },
-        /// Indicates that a vulkan error occurred.
+        /// Indicates that a Vulkan error occurred.
         VulkanError(VulkanError),
     }
     impl_into_error!(PipelineLayoutError, "failed to create pipeline layout");
@@ -638,11 +638,15 @@ pub(super) mod prelude {
             Self::VulkanError(value)
         }
     }
-    /// An error returned by [`Device::create_vertex_pipeline`].
+    /// An error returned by [`Device::create_vertex_pipeline`] and
+    /// [`Device::create_mesh_pipeline`].
     #[derive(Debug)]
     pub enum GraphicsPipelineError {
         /// Indicates that the pipeline layout type is does not match the type of pipeline created.
-        MismatchedPipelineLayoutType,
+        MismatchedPipelineLayoutType {
+            /// The expected pipeline layout type.
+            expected: &'static str,
+        },
         /// Indicates an error in validating [pipeline states].
         ///
         /// [pipeline states]: crate::pipeline_state
@@ -685,7 +689,7 @@ pub(super) mod prelude {
         ///
         /// [stencil format]: PipelineAttachmentFormats::depth
         InvalidStencilFormat(Format),
-        /// Indicates that a vulkan error occurred.
+        /// Indicates that a Vulkan error occurred.
         VulkanError(VulkanError),
     }
     impl Display for GraphicsPipelineError {
@@ -693,8 +697,10 @@ pub(super) mod prelude {
         #[inline]
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                Self::MismatchedPipelineLayoutType =>
-                    write!(f, "`pipeline_layout` is not a vertex pipeline layout"),
+                Self::MismatchedPipelineLayoutType {
+                    expected
+                } =>
+                    write!(f, "`pipeline_layout` is not a {expected} pipeline layout"),
                 Self::StateValidationFailed(kind, _) => {
                     write!(f, "failed to validate pipeline state `{kind:?}`")
                 },
@@ -755,10 +761,41 @@ pub(super) mod prelude {
             Self::VulkanError(value)
         }
     }
+    /// An error returned by [`Device::create_compute_pipeline`].
+    #[derive(Debug)]
+    pub enum ComputePipelineError {
+        /// Indicates that the pipeline layout type is not a `compute`.
+        MismatchedPipelineLayoutType,
+        /// Indicates that [`ShaderSubgroupSizeControl`] is used without enabling
+        /// [`vk_13::subgroup_size_control`].
+        ShaderSubgroupSizeControlWithoutFeature,
+        /// Indicates that [`ShaderSubgroupSizeControl::Required`] is used, but is not supported for
+        /// the compute stage.
+        UnsupportedRequiredSubgroupSize,
+        /// Indicates that the `subgroup_size` of [`ShaderSubgroupSizeControl::Required`], is not in
+        /// the range `min_subgroup_size..=max_subgroup_size` of
+        /// [`vk_13::subgroup_size_control::Properties`].
+        InvalidRequiredRequiredSubgroupSize {
+            /// The requested `subgroup_size`.
+            required_size: u32,
+            /// The minimum supported subgroup size.
+            min_size: u32,
+            /// The maximum supported subgroup size.
+            max_size: u32,
+        },
+        /// Indicates that a Vulkan error occurred.
+        VulkanError(VulkanError),
+    }
+    impl From<VulkanError> for ComputePipelineError {
+        #[inline]
+        fn from(value: VulkanError) -> Self {
+            Self::VulkanError(value)
+        }
+    }
 }
 
+/// Creates an [`Error`] with a formatted message.
 #[macro_export]
-#[doc(hidden)]
 macro_rules! err {
     ($($t:tt)*) => {
         $crate::Error::new::<$crate::Error>(None, format!($($t)*))

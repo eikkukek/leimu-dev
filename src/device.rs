@@ -736,7 +736,7 @@ impl Device {
     /// # Parameters
     /// - `attributes`: the parameters used to create the buffer.
     /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
-    ///   [`Allocator`]. It is used for allocating needed data for of the [`Buffer`] structure.
+    ///   [`Allocator`]. It is used for allocating needed data for the [`Buffer`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`ImageViewAttributes::calculate_allocation_size`].
     ///
@@ -1011,7 +1011,7 @@ impl Device {
     /// # Parameters
     /// - `attributes`: the parameters used to create the image.
     /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
-    ///   [`Allocator`]. It is used for allocating needed data for of the [`Image`] structure.
+    ///   [`Allocator`]. It is used for allocating needed data for the [`Image`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`ImageViewAttributes::calculate_allocation_size`].
     ///
@@ -1086,7 +1086,7 @@ impl Device {
     /// # Parameters
     /// - `attributes`: the parameters used to create the module.
     /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
-    ///   [`Allocator`]. It is used for allocating needed data for of the [`ShaderModule`] structure.
+    ///   [`Allocator`]. It is used for allocating needed data for the [`ShaderModule`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`ShaderModuleAttributes::calculate_allocation_size`].
     ///
@@ -1099,30 +1099,14 @@ impl Device {
         alloc: Option<AnyAllocator>,
     ) -> Result<ShaderModule, ShaderValidationError> {
         ShaderModule::new(self.clone(), attributes, alloc.unwrap_or_default())
-    }
-
-    /// Creates a [`ShaderStage`].
-    #[inline]
-    pub fn create_shader_stage(
-        &self,
-        module: ShaderModule,
-        attributes: ShaderStageAttributes<'_>,
-    ) -> Result<ShaderStage, ShaderReflectError> {
-        std::thread::LocalKey::with(
-            &TMP_ARENA,
-            |arena| {
-                let tmp_alloc = arena.guard();
-                ShaderStage::new(module, attributes, &tmp_alloc)
-            }
-        )
-    }
+    } 
 
     /// Creates a [`PipelineLayout`].
     ///
     /// # Parameters
     /// - `attributes`: the parameters used to create this layout.
     /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
-    ///   [`Allocator`]. It is used for allocating needed data for of the [`PipelineLayout`] structure.
+    ///   [`Allocator`]. It is used for allocating needed data for the [`PipelineLayout`] structure.
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`PipelineLayoutAttributes::calculate_allocation_size`].
     ///
@@ -1158,6 +1142,10 @@ impl Device {
     /// - `attributes`: the parameters used to create this pipeline.
     /// - `pipeline_layout`: the [`PipelineLayout`] of this pipeline.
     /// - `pipeline_cache`: an optional [`PipelineCache`] object.
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    ///   [`Allocator`]. It is used for allocating needed data for the [`VertexPipeline`] structure.
+    ///   If the allocator fails to allocate, this function will panic. The total
+    ///   allocation size can be queried with [`VertexPipelineAttributes::calculate_allocation_size`].
     ///
     /// # Valid usage
     /// In addition to the valid usages of [`VertexPipelineAttributes`]:
@@ -1168,6 +1156,7 @@ impl Device {
         attributes: VertexPipelineAttributes<'_>,
         pipeline_layout: &PipelineLayout,
         pipeline_cache: Option<PipelineCache>,
+        alloc: Option<AnyAllocator>,
     ) -> Result<VertexPipeline, GraphicsPipelineError> {
         std::thread::LocalKey::with(
             &TMP_ARENA,
@@ -1178,6 +1167,7 @@ impl Device {
                     attributes,
                     pipeline_layout.clone(),
                     pipeline_cache, 
+                    alloc.unwrap_or(AnyAllocator::Global),
                     &tmp_alloc,
                 )
             }
@@ -1190,6 +1180,10 @@ impl Device {
     /// - `attributes`: the parameters used to create this pipeline.
     /// - `pipeline_layout`: the [`PipelineLayout`] of this pipeline.
     /// - `pipeline_cache`: an optional [`PipelineCache`] object.
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    ///   [`Allocator`]. It is used for allocating needed data for the [`MeshPipeline`] structure.
+    ///   If the allocator fails to allocate, this function will panic. The total
+    ///   allocation size can be queried with [`MeshPipelineAttributes::calculate_allocation_size`].
     ///
     /// # Valid usage
     /// In addition to the valid usages of [`MeshPipelineAttributes`]:
@@ -1200,6 +1194,7 @@ impl Device {
         attributes: MeshPipelineAttributes<'_>,
         pipeline_layout: &PipelineLayout,
         pipeline_cache: Option<PipelineCache>,
+        alloc: Option<AnyAllocator>,
     ) -> Result<MeshPipeline, GraphicsPipelineError> {
         std::thread::LocalKey::with(
             &TMP_ARENA,
@@ -1210,10 +1205,45 @@ impl Device {
                     attributes,
                     pipeline_layout.clone(),
                     pipeline_cache, 
+                    alloc.unwrap_or(AnyAllocator::Global),
                     &tmp_alloc,
                 )
             }
         )
+    }
+
+    /// Creates a [`ComputePipeline`].
+    ///
+    /// # Parameters
+    /// - `attributes`: the parameters used to create this pipeline.
+    /// - `pipeline_layout`: the [`PipelineLayout`] of this pipeline.
+    /// - `pipeline_cache`: an optional [`PipelineCache`] object.
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    ///   [`Allocator`]. It is used for allocating needed data for the [`ComputePipeline`] structure.
+    ///   If the allocator fails to allocate, this function will panic. The total
+    ///   allocation size can be queried with [`ComputePipelineAttributes::calculate_allocation_size`].
+    ///
+    /// # Valid usage
+    /// In addition to the valid usages of [`ComputePipelineAttributes`]:
+    /// - the type of `pipeline_layout` **must** be [`PipelineLayoutType::compute`].
+    #[inline]
+    pub fn create_compute_pipeline(
+        &self,
+        attributes: ComputePipelineAttributes<'_>,
+        pipeline_layout: &PipelineLayout,
+        pipeline_cache: Option<PipelineCache>,
+        alloc: Option<AnyAllocator>,
+    ) -> Result<ComputePipeline, ComputePipelineError> {
+        self.use_tmp_arena(|arena| {
+            ComputePipeline::new(
+                self.clone(),
+                attributes,
+                pipeline_layout.clone(),
+                pipeline_cache,
+                alloc.unwrap_or_default(),
+                arena,
+            )
+        })
     }
 
     /// Creates a [`DescriptorPool`]
@@ -1221,7 +1251,10 @@ impl Device {
     /// # Parameters
     /// - `attributes`: the parameters used to create the pool.
     /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
-    ///   [`Allocator`]. It is used for allocating needed data for of the [`CommandPool`] structure.
+    ///   [`Allocator`]. It is used for allocating needed data for the [`DescriptorPool`] structure.
+    ///   If the allocator fails to allocate, this function will panic. The total
+    ///   allocation size can be queried with [`DescriptorPoolAttributes::calculate_allocation_size`].
+    #[inline]
     pub fn create_descriptor_pool(
         &self,
         attributes: DescriptorPoolAttributes<'_>,

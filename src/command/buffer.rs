@@ -130,6 +130,7 @@ pub struct CommandBuffer {
     pub(super) is_executable: bool,
     pub(super) bound_vertex_pipelines: Vec<VertexPipeline>,
     pub(super) bound_mesh_pipelines: Vec<MeshPipeline>,
+    pub(super) bound_compute_pipelines: Vec<ComputePipeline>,
     pub(super) descriptor_sets: Vec<DescriptorSet>,
     pub(super) tmp_alloc: FrameAlloc,
     is_polled: bool,
@@ -171,6 +172,7 @@ impl CommandBuffer {
             state_cache: Some(default()),
             bound_vertex_pipelines: vec![],
             bound_mesh_pipelines: vec![],
+            bound_compute_pipelines: vec![],
             descriptor_sets: vec![],
             tmp_alloc: Arena::with_fallback(1 << 18)
                 .unwrap()
@@ -286,6 +288,7 @@ impl CommandBuffer {
                 .reset();
             self.bound_vertex_pipelines.clear();
             self.bound_mesh_pipelines.clear();
+            self.bound_compute_pipelines.clear();
             self.descriptor_sets.clear();
             self.tmp_alloc.clear();
             Ok(true)

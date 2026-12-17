@@ -13,6 +13,7 @@ pub(crate) struct MemoryAllocation {
     pub size: DeviceSize,
     pub memory_type_index: u32,
 }
+
 /// Specifies what type of memory a buffer or an image is backed by.
 ///
 /// The default value is [`DeviceLocal`][Self::DeviceLocal].

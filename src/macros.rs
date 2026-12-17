@@ -85,3 +85,43 @@ macro_rules! __variant_some {
     };
 }
 pub(super) use __variant_some;
+
+macro_rules! __ref_counted {
+    ($ty:ident) => {
+        impl Clone for $ty {
+
+            #[inline]
+            fn clone(&self) -> Self {
+                unsafe {
+                    self.inner
+                        .as_ref()
+                        .ref_count
+                        .add(1, sync::atomic::Ordering::AcqRel);
+                }
+                Self {
+                    inner: self.inner,
+                    alloc: self.alloc.clone(),
+                }
+            }
+        }
+        impl Drop for $ty {
+
+            #[inline]
+            fn drop(&mut self)  {
+                unsafe {
+                    let ref_count = self.inner.as_ref()
+                        .ref_count
+                        .fetch_sub(1, sync::atomic::Ordering::AcqRel);
+                    if ref_count == 1 {
+                        let pack_layout = self.inner().pack_layout;
+                        self.inner.drop_in_place();
+                        ::core::alloc::Allocator::deallocate(
+                            &self.alloc, self.inner.cast(), pack_layout
+                        )
+                    }
+                }
+            }
+        }
+    };
+}
+pub(super) use __ref_counted;

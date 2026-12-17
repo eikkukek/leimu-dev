@@ -141,7 +141,7 @@ impl ImageExtent {
         }
     }
 
-    /// Gets the extent of an image with these dimensions at `mip_level`.
+    /// Returns the extent of an image with these dimensions at `mip_level`.
     #[must_use]
     #[inline]
     pub fn lod(self, mip_level: u32) -> Self {
@@ -567,7 +567,7 @@ impl Image
         })
     }
 
-    /// Gets the unique [`ImageId`] assigned to this image.
+    /// Returns the unique [`ImageId`] assigned to this image.
     #[inline]
     pub fn id(&self) -> ImageId {
         unsafe {
@@ -575,7 +575,7 @@ impl Image
         }
     }
 
-    /// Gets the tag assigned to this image.
+    /// Returns the tag assigned to this image.
     #[inline]
     pub fn tag(&self) -> Option<&str> {
         let tag_ptr = self.tag.0?;
@@ -589,7 +589,7 @@ impl Image
         })
     }
 
-    /// Gets the [`Device`] used to create this image.
+    /// Returns the [`Device`] used to create this image.
     #[inline]
     pub fn device(&self) -> &Device {
         unsafe {
@@ -605,7 +605,7 @@ impl Image
         }
     }
 
-    /// Gets the format of this image, as specified in [`ImageAttributes::format`].
+    /// Returns the format of this image, as specified in [`ImageAttributes::format`].
     #[inline]
     pub fn format(&self) -> Format {
         unsafe {
@@ -619,7 +619,7 @@ impl Image
         self.format().aspects()
     }
 
-    /// Gets the mip levels of this image, as specified in [`ImageAttributes::mip_levels`].
+    /// Returns the mip levels of this image, as specified in [`ImageAttributes::mip_levels`].
     #[inline]
     pub fn mip_levels(&self) -> u32 {
         unsafe {
@@ -627,7 +627,7 @@ impl Image
         }
     }
 
-    /// Gets the array layers of this image, as specified in [`ImageAttributes::array_layers`].
+    /// Returns the array layers of this image, as specified in [`ImageAttributes::array_layers`].
     #[inline]
     pub fn array_layers(&self) -> u32 {
         unsafe {
@@ -635,7 +635,8 @@ impl Image
         }
     }
 
-    /// Gets the number of samples per texel of this image, as specified in [`ImageAttributes::samples`].
+    /// Returns the number of samples per texel of this image, as specified in
+    /// [`ImageAttributes::samples`].
     #[inline]
     pub fn samples(&self) -> SampleCountBit {
         unsafe {
@@ -643,7 +644,7 @@ impl Image
         }
     }
 
-    /// Gets the usage of this image, as specified in [`ImageAttributes::usage`].
+    /// Returns the usage of this image, as specified in [`ImageAttributes::usage`].
     #[inline]
     pub fn usage(&self) -> ImageUsages {
         unsafe {
@@ -651,7 +652,7 @@ impl Image
         }
     }
 
-    /// Gets the optional separate stencil usage of this image, as specified in
+    /// Returns the optional separate stencil usage of this image, as specified in
     /// [`ImageAttributes::stencil_usage`].
     #[inline]
     pub fn stencil_usage(&self) -> Option<ImageUsages> {
@@ -660,7 +661,7 @@ impl Image
         }
     }
 
-    /// Gets the number of dimensions in this image, as specified in
+    /// Returns the number of dimensions in this image, as specified in
     /// [`ImageAttributes::dimensions`]
     #[inline]
     pub fn dimensions(&self) -> ImageDim {
@@ -669,7 +670,7 @@ impl Image
         }
     }
 
-    /// Gets what kind of image views can be created of this image, as specified in
+    /// Returns what kind of image views can be created of this image, as specified in
     /// [`ImageAttributes::view_compatibility`].
     #[inline]
     pub fn view_compatibility(&self) -> ImageViewCompatibility {
@@ -678,7 +679,7 @@ impl Image
         }
     }
 
-    /// Gets compatible formats that **can** be used by image views of this image, as specified
+    /// Returns compatible formats that **can** be used by image views of this image, as specified
     /// in [`ImageAttributes::view_formats`].
     ///
     /// The actual format of the image can always be used to create image views of this image.
@@ -693,7 +694,7 @@ impl Image
         }
     }
 
-    /// Gets the extent of this image, as specified in [`ImageAttributes::extent`].
+    /// Returns the extent of this image, as specified in [`ImageAttributes::extent`].
     #[inline]
     pub fn extent(&self) -> ImageExtent {
         unsafe {

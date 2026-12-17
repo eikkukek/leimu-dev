@@ -360,6 +360,7 @@ impl PipelineLayoutAttributes<'_> {
 struct Inner {
     device: Device,
     id: PipelineLayoutId,
+    tag: Option<NonNull<[u8]>>,
     ref_count: AtomicU64,
     ty: PipelineLayoutType,
     handle: vk::PipelineLayout,
@@ -381,7 +382,6 @@ struct Inner {
 #[must_use]
 pub struct PipelineLayout {
     inner: NonNull<Inner>,
-    tag: Option<NonNull<[u8]>>,
     allocator: AnyAllocator,
 }
 
@@ -400,7 +400,6 @@ impl Clone for PipelineLayout {
         }
         Self {
             inner: self.inner,
-            tag: self.tag,
             allocator: self.allocator.clone(),
         }
     }
@@ -441,8 +440,10 @@ impl Drop for PipelineLayout {
                     );
                 }
                 let pack_layout = self.inner.as_ref().pack_layout;
+                let tag_ptr = self.inner().tag;
                 self.inner.drop_in_place();
-                if let Some(tag) = self.tag() {
+                if let Some(tag_ptr) = tag_ptr {
+                    let tag = str::from_utf8_unchecked(tag_ptr.as_ref());
                     log::trace!("destroyed `PipelineLayout` `{tag}`")
                 }
                 self.allocator
@@ -500,7 +501,7 @@ impl PipelineLayout {
                     pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
                     pack_block(&mut tag_ptr, tag.len()).unwrap(),
                 ]
-            ).expect("allocation with `allocator` failed");
+            ).expect("allocation with `alloc` failed");
             unsafe {
                 tag.as_ptr()
                     .copy_to_nonoverlapping(
@@ -936,6 +937,7 @@ impl PipelineLayout {
             inner.write(Inner {
                 device,
                 id: PipelineLayoutId::next(),
+                tag: tag_slice_ptr,
                 ref_count: AtomicU64::new(1),
                 ty: attributes.ty,
                 handle,
@@ -959,7 +961,6 @@ impl PipelineLayout {
         }
         Ok(Self {
             inner,
-            tag: tag_slice_ptr,
             allocator,
         })
     }
@@ -983,12 +984,14 @@ impl PipelineLayout {
     /// Returns the tag assigned to this layout.
     #[inline]
     pub fn tag(&self) -> Option<&str> {
-        let tag = self.tag?;
-        Some(unsafe {
-            str::from_utf8_unchecked(
-                tag.as_ref()
+        unsafe {
+            let tag = self.inner().tag?;
+            Some(
+                str::from_utf8_unchecked(
+                    tag.as_ref()
+                )
             )
-        })
+        }
     }
 
     /// Returns the [`Device`] used to create this layout.

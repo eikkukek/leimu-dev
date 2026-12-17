@@ -324,7 +324,7 @@ pub struct SpecializationEntry {
 
 /// Specifies parameters for [`ShaderStage`] creation.
 ///
-/// This **can** be used to create a [`ShaderStage`] with [`Device::create_shader_stage`].
+/// This **can** be used to create a [`ShaderStage`] with [`ShaderModule::create_stage`].
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct ShaderStageAttributes<'a> {
@@ -400,7 +400,7 @@ struct Inner {
 
 /// A shader stage in an entry point of a [`ShaderModule`].
 ///
-/// To create a shader stage, use [`Device::create_shader_stage`].
+/// To create a shader stage, use [`ShaderModule::create_stage`].
 ///
 /// # Examples
 /// ``` rust
@@ -436,7 +436,7 @@ impl ShaderStage {
     pub(crate) fn new(
         module: ShaderModule,
         attributes: ShaderStageAttributes,
-        tmp_alloc: &impl Allocator,
+        tmp_alloc: &dyn Allocator,
     ) -> Result<Self, ShaderReflectError> {
         if let Some(tag) = attributes.tag {
             log::trace!("reflecting `ShaderStage` `{tag}`")

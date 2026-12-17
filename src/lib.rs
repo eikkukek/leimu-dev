@@ -7,6 +7,7 @@ pub mod errors;
 
 pub(crate) mod sync;
 mod cow_in;
+mod util;
 pub mod sorted;
 pub mod iter;
 mod vk_callbacks;
