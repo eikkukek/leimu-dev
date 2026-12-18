@@ -1,5 +1,3 @@
-use std::alloc::Global;
-
 use core::error::Error as StdError;
 
 use leimu::{
@@ -33,15 +31,15 @@ fn main() -> Result<(), leimu::Error> {
         .expect("failed to find compute queue");
     let graphics_queue_attr = leimu::DeviceQueueAttributes {
         queue_family_index: graphics_family.index,
-        queue_priorities: vec![0.0],
-        queue_tags: vec!["graphics queue"],
+        queue_priorities: &[0.0],
+        queue_tags: &["graphics queue"],
     };
     let compute_queue_attr =    
-        (graphics_family.index != compute_family.index).then(||
+        (graphics_family.index != compute_family.index).then_some(
             leimu::DeviceQueueAttributes {
                 queue_family_index: graphics_family.index,
-                queue_priorities: vec![0.0],
-                queue_tags: vec!["compute queue"],
+                queue_priorities: &[0.0],
+                queue_tags: &["compute queue"],
             }
         );
     let queue_aliases = if compute_queue_attr.is_none() {
@@ -84,8 +82,9 @@ fn main() -> Result<(), leimu::Error> {
         None,
     )?.clone();
     let _clone = buffer.clone();
-    buffer.map(leimu::MapMode::WriteOnly, |buf| {
-        if let Ok(mut buf) = buf {
+    buffer.map(leimu::MapMode::WriteOnly,
+        std::time::Duration::from_secs_f32(0.0),
+        |mut buf| {
             assert!(buf.read_only(..).is_err());
             let slice = buf.write_only_slice(..)?;
             let (mut slice, _) = slice
@@ -96,20 +95,20 @@ fn main() -> Result<(), leimu::Error> {
                 [1.0, 2.0, 3.0, 4.0],
                 [5.0, 6.0, 7.0, 8.0],
             ]);
+            Ok(())
         }
-        Ok(())
-    });
-    _clone.map(leimu::MapMode::ReadOnly, |buf| {
-        if let Ok(mut buf) = buf {
+    )?;
+    _clone.map(leimu::MapMode::ReadOnly,
+        std::time::Duration::from_secs_f32(0.0),
+        |mut buf| {
             assert!(buf.write_only::<f32>(0).is_err());
             assert_eq!(
                 cast_slice::<u8, f32>(buf.read_only(0..4*4*2).unwrap())
                     .as_chunks::<4>().0,
                 [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]]
             );
-        }
-        Ok(())
-    });
+            Ok(())
+    })?;
     assert_eq!(_clone.tag(), Some("my buffer"));
     let view_formats = [
         leimu::Format::Bc1_Rgb_Unorm_Block,
@@ -139,7 +138,7 @@ fn main() -> Result<(), leimu::Error> {
             }
         },
     }
-    let arena = leimu::mem::arena::Arena::new(1 << 16).unwrap();
+    let arena = std::sync::Arc::new(leimu::mem::arena::Arena::new(1 << 16).unwrap());
     let cube_image = device.create_image(
         leimu::ImageAttributes  {
             tag: Some("cube image"),
@@ -179,7 +178,7 @@ fn main() -> Result<(), leimu::Error> {
         },
         None,
     )?;
-    let view_3d_slice = image_3d.create_view(
+    let _view_3d_slice = image_3d.create_view(
         leimu::ImageViewAttributes {
             tag: Some("2d array of 3d"),
             format: Some(leimu::Format::R8g8b8a8_Srgb),

@@ -302,7 +302,7 @@ fn main() -> Result<(), leimu::AnyError> {
             }]
         )?;
         recorder.finish();
-        device.poll([&mut staging_cb], None)?;
+        device.poll([&mut staging_cb])?;
         let descriptor_pool = device.create_descriptor_pool(
             leimu::DescriptorPoolAttributes {
                 tag: None,
@@ -344,7 +344,6 @@ fn main() -> Result<(), leimu::AnyError> {
             },
             &pipeline_layout, 
             None,
-            Some(&tmp_alloc.guard()),
         )?.result().unwrap(); 
         let mut current_frame = 0;
         let mut delta_counter = std::time::Instant::now();
@@ -408,7 +407,6 @@ fn main() -> Result<(), leimu::AnyError> {
             window.request_redraw();
             let swapchain_image = match swapchain.acquire_next_image(
                 std::time::Duration::from_secs_f32(1.0),
-                None
             )? {
                 leimu::AcquireImageResult::Ok(image) => image,
                 leimu::AcquireImageResult::Suboptimal(image) => {
@@ -512,7 +510,7 @@ fn main() -> Result<(), leimu::AnyError> {
             )?;
             pass.finish();
             recorder.finish();
-            device.poll([&mut command_buffer], Some(&tmp_alloc))?;
+            device.poll([&mut command_buffer])?;
             current_frame = (current_frame + 1) % 3;
         }
         Ok(())

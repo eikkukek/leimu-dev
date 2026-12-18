@@ -50,9 +50,7 @@ fn main() -> Result<(), leimu::AnyError> {
             .find_suitable_gpus(leimu::DeviceAttributes {
                 required_features: leimu::Features::from_iter([
                     leimu::vk_khr::swapchain::require(),
-                    leimu::vk_10::shader_int64::require(),
                     leimu::vk_13::subgroup_size_control::require(),
-                    leimu::vk_14::push_descriptor::require(),
                 ]),
             })?;
         let gpu = suitable_gpus.gpus()
@@ -85,7 +83,7 @@ fn main() -> Result<(), leimu::AnyError> {
             leimu::PipelineLayoutAttributes {
                 tag: Some("graphics layout"),
                 ty: leimu::PipelineLayoutType::vertex(
-                    device.create_shader_module(
+                    &device.create_shader_module(
                         leimu::ShaderModuleAttributes {
                             tag: None,
                             spirv: include_spirv!("../vert.spv"),
@@ -101,7 +99,7 @@ fn main() -> Result<(), leimu::AnyError> {
                         ]
                     )
                     )?,
-                    Some(device.create_shader_module(
+                    &device.create_shader_module(
                         leimu::ShaderModuleAttributes {
                             tag: None,
                             spirv: include_spirv!("../frag.spv")
@@ -109,7 +107,6 @@ fn main() -> Result<(), leimu::AnyError> {
                         None
                     )?.create_stage(leimu::ShaderStageAttributes
                         ::from_entry_point(leimu::EntryPoint::fragment("main")))?,
-                    )
                 )?,
                 set_attributes: &[/*leimu::DescriptorSetAttributes {
                     set: 0,
@@ -155,7 +152,8 @@ fn main() -> Result<(), leimu::AnyError> {
                 vertex_input_binding_stride_dynamic: false,
             },
             &pipeline_layout,
-            None
+            None,
+            None,
         )?;
         let present_queue = device.get_queue("present queue").unwrap();
         let swapchain = device.create_swapchain(
@@ -207,7 +205,6 @@ fn main() -> Result<(), leimu::AnyError> {
                     },
                     &pipeline_layout,
                     None,
-                    None
                 )
         });
         let mut color_descriptors = color_descriptors.into_iter();
@@ -234,6 +231,7 @@ fn main() -> Result<(), leimu::AnyError> {
                 Event::WindowEvent { event, .. } => match event {
                     WindowEvent::Resized(new_size) => {
                         window_size = new_size;
+                        update_swapchain = true;
                         continue;
                     },
                     WindowEvent::CloseRequested => break,
@@ -288,7 +286,6 @@ fn main() -> Result<(), leimu::AnyError> {
             window.request_redraw();
             let swapchain_image = match swapchain.acquire_next_image(
                 std::time::Duration::from_secs_f32(1.0),
-                None
             )? {
                 leimu::AcquireImageResult::Ok(image) => image,
                 leimu::AcquireImageResult::Suboptimal(image) => {
@@ -352,7 +349,7 @@ fn main() -> Result<(), leimu::AnyError> {
             )?;
             pass.finish();
             recorder.finish();
-            device.poll([&mut command_buffer], Some(&tmp_arena))?;
+            device.poll([&mut command_buffer])?;
             unsafe {
                 tmp_arena.clear();
             }

@@ -295,7 +295,7 @@ impl CommandBufferRecorder<'_> {
         }
         self.command_buffer
             .device()
-            .use_tmp_arena(|tmp_alloc| {
+            .use_tmp_alloc(|tmp_alloc| {
                 let mut vk_copies = FixedVec32::with_capacity_in(
                     copies.len() as u32,
                     tmp_alloc,
@@ -425,7 +425,7 @@ impl CommandBufferRecorder<'_> {
         let buffer_size = src_buffer.size();
         self.command_buffer
             .device()
-            .use_tmp_arena(|tmp_alloc| {
+            .use_tmp_alloc(|tmp_alloc| {
                 let mut vk_copies = FixedVec32::with_capacity_in(
                     copies.len() as u32,
                     tmp_alloc

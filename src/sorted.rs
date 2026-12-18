@@ -13,6 +13,7 @@ use core::{
 use crate::mem::alloc_vec::{self, Vec32};
 use crate::__impl_slice_eq;
 use crate::AnyAllocator;
+use crate::default;
 
 pub use traits::*;
 pub use iter::*;
@@ -63,7 +64,7 @@ impl<T> Sorted<T> {
     #[inline]
     pub fn new() -> Self {
         Self {
-            data: Vec32::new_in(AnyAllocator::Global),
+            data: Vec32::new_in(default()),
         }
     }
 
@@ -174,7 +175,7 @@ impl<T> Default for Sorted<T>
 
     #[inline]
     fn default() -> Self {
-        Self::new_in(AnyAllocator::Global)
+        Self::new()
     }
 }
 __impl_slice_eq! {
@@ -251,7 +252,7 @@ impl<A> FromIterator<A> for Sorted<A>
 
     #[inline]
     fn from_iter<T: IntoIterator<Item = A>>(iter: T) -> Self {
-        let mut sorted = Self::new_in(AnyAllocator::Global);
+        let mut sorted = Self::new();
         sorted.extend(iter);
         sorted
     }

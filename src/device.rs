@@ -749,10 +749,10 @@ impl Device {
     pub fn create_buffer(
         &self,
         attributes: BufferAttributes<'_>,
-        alloc: Option<AnyAllocator>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<Buffer, Error>
     {
-        Buffer::new(self.clone(), attributes, alloc.unwrap_or_default())
+        Buffer::new(self.clone(), attributes, alloc.into().unwrap_or_default())
     }
 
     /// Gets image creation limits for a set of parameters for a to-be created [`Image`] which are:
@@ -796,7 +796,7 @@ impl Device {
         format: Format,
         dimensions: ImageDim,
         usage: ImageUsages,
-        stencil_usage: Option<ImageUsages>,
+        stencil_usage: impl Into<Option<ImageUsages>>,
         view_compatibility: ImageViewCompatibility,
         view_formats: &[Format],
     ) -> Result<ImageCreationLimits, FormatQueryError>
@@ -810,6 +810,7 @@ impl Device {
             )))?
         }
         let mut stencil_usage_info = None;
+        let stencil_usage = stencil_usage.into();
         if let Some(stencil_usage) = stencil_usage {
             let unknown_usage = stencil_usage.difference(ImageUsages::all());
             if stencil_usage.is_empty() {
@@ -1028,10 +1029,10 @@ impl Device {
     pub fn create_image(
         &self,
         attributes: ImageAttributes<'_>,
-        alloc: Option<AnyAllocator>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<Image, Error>
     {
-        Image::new(self.clone(), &attributes, alloc.unwrap_or_default())
+        Image::new(self.clone(), &attributes, alloc.into().unwrap_or_default())
     } 
 
     /// Creates a [`CommandPool`].
@@ -1046,12 +1047,12 @@ impl Device {
     ///
     /// [command buffers]: CommandBuffer
     #[inline]
-    pub fn create_command_pool( 
+    pub fn create_command_pool<'a>( 
         &self,
-        tag: Option<&str>,
+        tag: impl Into<Option<&'a str>>,
         queue: DeviceQueue,
     ) -> Result<CommandPool, Error> {
-        CommandPool::new(self.clone(), tag, queue)
+        CommandPool::new(self.clone(), tag.into(), queue)
     }
 
     /// Creates a [`Swapchain`].
@@ -1067,14 +1068,14 @@ impl Device {
     /// [2]: Self::instance
     /// [3]: vk_khr::swapchain
     #[inline]
-    pub fn create_swapchain<'a>(
+    pub fn create_swapchain<'a, 'b>(
         &self,
-        tag: Option<&str>,
+        tag: impl Into<Option<&'b str>>,
         surface: Surface<'a>,
         present_queue: DeviceQueue,
     ) -> Result<Swapchain<'a>, Error> {
         Swapchain::new(
-            tag,
+            tag.into(),
             surface,
             self.clone(),
             present_queue,
@@ -1096,9 +1097,9 @@ impl Device {
     pub fn create_shader_module(
         &self,
         attributes: ShaderModuleAttributes<'_>,
-        alloc: Option<AnyAllocator>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<ShaderModule, ShaderValidationError> {
-        ShaderModule::new(self.clone(), attributes, alloc.unwrap_or_default())
+        ShaderModule::new(self.clone(), attributes, alloc.into().unwrap_or_default())
     } 
 
     /// Creates a [`PipelineLayout`].
@@ -1116,9 +1117,16 @@ impl Device {
     pub fn create_pipeline_layout(
         &self,
         attributes: PipelineLayoutAttributes<'_>,
-        alloc: Option<AnyAllocator>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<PipelineLayout, PipelineLayoutError> {
-        PipelineLayout::new(self.clone(), attributes, alloc.unwrap_or_default(), &std::alloc::Global)
+        self.use_tmp_alloc(|tmp_alloc| {
+            PipelineLayout::new(
+                self.clone(),
+                attributes,
+                alloc.into().unwrap_or_default(),
+                tmp_alloc,
+            )
+        }) 
     }
 
     /// Creates a [`PipelineCache`] with `attributes`.
@@ -1155,23 +1163,19 @@ impl Device {
         &self,
         attributes: VertexPipelineAttributes<'_>,
         pipeline_layout: &PipelineLayout,
-        pipeline_cache: Option<PipelineCache>,
-        alloc: Option<AnyAllocator>,
+        pipeline_cache: impl Into<Option<PipelineCache>>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<VertexPipeline, GraphicsPipelineError> {
-        std::thread::LocalKey::with(
-            &TMP_ARENA,
-            |arena| {
-                let tmp_alloc = arena.guard();
-                VertexPipeline::new(
-                    self.clone(),
-                    attributes,
-                    pipeline_layout.clone(),
-                    pipeline_cache, 
-                    alloc.unwrap_or(AnyAllocator::Global),
-                    &tmp_alloc,
-                )
-            }
-        )
+        self.use_tmp_alloc(|tmp_alloc| {
+            VertexPipeline::new(
+                self.clone(),
+                attributes,
+                pipeline_layout.clone(),
+                pipeline_cache.into(), 
+                alloc.into().unwrap_or_default(),
+                &tmp_alloc,
+            )
+        })
     }
 
     /// Creates a [`MeshPipeline`].
@@ -1193,23 +1197,19 @@ impl Device {
         &self,
         attributes: MeshPipelineAttributes<'_>,
         pipeline_layout: &PipelineLayout,
-        pipeline_cache: Option<PipelineCache>,
-        alloc: Option<AnyAllocator>,
+        pipeline_cache: impl Into<Option<PipelineCache>>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<MeshPipeline, GraphicsPipelineError> {
-        std::thread::LocalKey::with(
-            &TMP_ARENA,
-            |arena| {
-                let tmp_alloc = arena.guard();
-                MeshPipeline::new(
-                    self.clone(),
-                    attributes,
-                    pipeline_layout.clone(),
-                    pipeline_cache, 
-                    alloc.unwrap_or(AnyAllocator::Global),
-                    &tmp_alloc,
-                )
-            }
-        )
+        self.use_tmp_alloc(|tmp_alloc| {
+            MeshPipeline::new(
+                self.clone(),
+                attributes,
+                pipeline_layout.clone(),
+                pipeline_cache.into(), 
+                alloc.into().unwrap_or_default(),
+                &tmp_alloc,
+            )
+        })
     }
 
     /// Creates a [`ComputePipeline`].
@@ -1231,16 +1231,16 @@ impl Device {
         &self,
         attributes: ComputePipelineAttributes<'_>,
         pipeline_layout: &PipelineLayout,
-        pipeline_cache: Option<PipelineCache>,
-        alloc: Option<AnyAllocator>,
+        pipeline_cache: impl Into<Option<PipelineCache>>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<ComputePipeline, ComputePipelineError> {
-        self.use_tmp_arena(|arena| {
+        self.use_tmp_alloc(|arena| {
             ComputePipeline::new(
                 self.clone(),
                 attributes,
                 pipeline_layout.clone(),
-                pipeline_cache,
-                alloc.unwrap_or_default(),
+                pipeline_cache.into(),
+                alloc.into().unwrap_or_default(),
                 arena,
             )
         })
@@ -1258,106 +1258,103 @@ impl Device {
     pub fn create_descriptor_pool(
         &self,
         attributes: DescriptorPoolAttributes<'_>,
-        alloc: Option<AnyAllocator>,
+        alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<DescriptorPool, Error> {
-        std::thread::LocalKey::with(
-            &TMP_ARENA,
-            |arena| {
-                let tmp_alloc = arena.guard();
-                DescriptorPool::new(
-                    self.clone(),
-                    attributes,
-                    alloc.unwrap_or_default(),
-                    &tmp_alloc,
-                )
-            })
+        self.use_tmp_alloc(|tmp_alloc| {
+            DescriptorPool::new(
+                self.clone(),
+                attributes,
+                alloc.into().unwrap_or_default(),
+                &tmp_alloc,
+            )
+        })
     }
 
     /// Advances the runtime once.
     pub fn poll<'a, C>(
         &self,
         command_buffers: C,
-        alloc: Option<&dyn Allocator>,
     ) -> Result<Poll, Error>
         where
             C: IntoIterator<Item = &'a mut CommandBuffer>,
     {
-        let alloc = alloc.unwrap_or(&std::alloc::Global);
-        let mut state = self.inner.poll_state.lock();
-        let mut poll_id = state.id + 1;
-        for (i, b) in command_buffers.into_iter().enumerate() {
-            let queue = b.pool().queue().clone();
-            let CommandBufferPollResult {
-                command_buffer,
-                wait_scope,
-                signal_scope,
-                wait_semaphores,
-                signal_semaphores,
-            } = b.poll(
-                poll_id,
-                &alloc
-            ).describe_err(|| format!("failed to poll `CommandBuffer` at index `{i}`"))?;
-            let (cb, c_wait_semaphores, c_signal_semaphores) = state.get_submit_cache(queue);
-            *cb = command_buffer;
-            *c_wait_semaphores = wait_semaphores
-                .into_iter()
-                .map(|(h, v)| SemaphoreSubmitInfo { semaphore: h, value: v, stage_mask: wait_scope, })
-                .collect_in::<FixedVec32<_, _>>(alloc).describe_err("allocation with `alloc` failed")?
-                .into_parts();
-            *c_signal_semaphores = signal_semaphores
-                .into_iter()
-                .map(|(h, v)| SemaphoreSubmitInfo { semaphore: h, value: v, stage_mask: signal_scope, })
-                .collect_in::<FixedVec32<_, _>>(alloc).describe_err("allocation with `alloc` failed")?
-                .into_parts();
-            poll_id += 1;
-        }
-        state.id = poll_id;
-        for SubmitCache { queue, command_buffer, wait_semaphores, signal_semaphores }
-            in &state.submit_cache
-        {
-            let command_buffer_infos = [vk::CommandBufferSubmitInfo {
-                command_buffer: *command_buffer,
-                ..Default::default()
-            }];
-            let wait_semaphore_infos: FixedVec32<_, _> = unsafe { slice::from_raw_parts(
-                    wait_semaphores.0.as_ptr(),
-                    wait_semaphores.1 as usize,
-                )}.iter()
-                .copied()
-                .map(|SemaphoreSubmitInfo { semaphore, value, stage_mask }| vk::SemaphoreSubmitInfo {
-                    semaphore,
-                    value,
-                    stage_mask,
-                    ..Default::default()
-                }).collect_in(&alloc).describe_err("allocation with `alloc` failed")?;
-            let signal_semaphore_infos: FixedVec32<_, _> = unsafe { slice::from_raw_parts(
-                    signal_semaphores.0.as_ptr(),
-                    signal_semaphores.1 as usize,
-                )}.iter()
-                .copied()
-                .map(|SemaphoreSubmitInfo { semaphore, value, stage_mask }| vk::SemaphoreSubmitInfo {
-                    semaphore,
-                    value,
-                    stage_mask,
-                    ..Default::default()
-                }).collect_in(&alloc).describe_err("allocation with `alloc` failed")?;
-            let submits = vk::SubmitInfo2::default()
-                .wait_semaphore_infos(&wait_semaphore_infos)
-                .command_buffer_infos(&command_buffer_infos)
-                .signal_semaphore_infos(&signal_semaphore_infos);
-            unsafe {
-                self.functions()
-                    .queue_submit2(queue
-                        .handle(),
-                        &[submits],
-                        vk::Fence::null(),
-                    ).describe_err("`vkQueueSumit2` failed")?;
+        self.use_tmp_alloc(|tmp_alloc| {
+            let mut state = self.inner.poll_state.lock();
+            let mut poll_id = state.id + 1;
+            for (i, b) in command_buffers.into_iter().enumerate() {
+                let queue = b.pool().queue().clone();
+                let CommandBufferPollResult {
+                    command_buffer,
+                    wait_scope,
+                    signal_scope,
+                    wait_semaphores,
+                    signal_semaphores,
+                } = b.poll(
+                    poll_id,
+                    &tmp_alloc
+                ).describe_err(|| format!("failed to poll `CommandBuffer` at index `{i}`"))?;
+                let (cb, c_wait_semaphores, c_signal_semaphores) = state.get_submit_cache(queue);
+                *cb = command_buffer;
+                *c_wait_semaphores = wait_semaphores
+                    .into_iter()
+                    .map(|(h, v)| SemaphoreSubmitInfo { semaphore: h, value: v, stage_mask: wait_scope, })
+                    .collect_in::<FixedVec32<_, _>>(tmp_alloc).describe_err("allocation with `alloc` failed")?
+                    .into_parts();
+                *c_signal_semaphores = signal_semaphores
+                    .into_iter()
+                    .map(|(h, v)| SemaphoreSubmitInfo { semaphore: h, value: v, stage_mask: signal_scope, })
+                    .collect_in::<FixedVec32<_, _>>(tmp_alloc).describe_err("allocation with `alloc` failed")?
+                    .into_parts();
+                poll_id += 1;
             }
-        }
-        unsafe {
-            state.clear_cache(&alloc);
-        }
-        Ok(Poll { })
+            state.id = poll_id;
+            for SubmitCache { queue, command_buffer, wait_semaphores, signal_semaphores }
+                in &state.submit_cache
+            {
+                let command_buffer_infos = [vk::CommandBufferSubmitInfo {
+                    command_buffer: *command_buffer,
+                    ..Default::default()
+                }];
+                let wait_semaphore_infos: FixedVec32<_, _> = unsafe { slice::from_raw_parts(
+                        wait_semaphores.0.as_ptr(),
+                        wait_semaphores.1 as usize,
+                    )}.iter()
+                    .copied()
+                    .map(|SemaphoreSubmitInfo { semaphore, value, stage_mask }| vk::SemaphoreSubmitInfo {
+                        semaphore,
+                        value,
+                        stage_mask,
+                        ..Default::default()
+                    }).collect_in(&tmp_alloc).describe_err("allocation with `alloc` failed")?;
+                let signal_semaphore_infos: FixedVec32<_, _> = unsafe { slice::from_raw_parts(
+                        signal_semaphores.0.as_ptr(),
+                        signal_semaphores.1 as usize,
+                    )}.iter()
+                    .copied()
+                    .map(|SemaphoreSubmitInfo { semaphore, value, stage_mask }| vk::SemaphoreSubmitInfo {
+                        semaphore,
+                        value,
+                        stage_mask,
+                        ..Default::default()
+                    }).collect_in(&tmp_alloc).describe_err("allocation with `alloc` failed")?;
+                let submits = vk::SubmitInfo2::default()
+                    .wait_semaphore_infos(&wait_semaphore_infos)
+                    .command_buffer_infos(&command_buffer_infos)
+                    .signal_semaphore_infos(&signal_semaphore_infos);
+                unsafe {
+                    self.functions()
+                        .queue_submit2(queue
+                            .handle(),
+                            &[submits],
+                            vk::Fence::null(),
+                        ).describe_err("`vkQueueSumit2` failed")?;
+                }
+            }
+            unsafe {
+                state.clear_cache(&tmp_alloc);
+            }
+            Ok(Poll { })
+        }) 
     }
 
     #[allow(unused_variables)]
@@ -1407,7 +1404,7 @@ impl Device {
     }
 
     #[inline]
-    pub(crate) fn use_tmp_arena<R>(
+    pub(crate) fn use_tmp_alloc<R>(
         &self,
         f: impl FnOnce(&dyn Allocator) -> R
     ) -> R {

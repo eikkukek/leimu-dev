@@ -6,6 +6,7 @@
 pub mod errors;
 
 pub(crate) mod sync;
+mod any_allocator;
 mod cow_in;
 mod util;
 pub mod sorted;
@@ -87,6 +88,8 @@ pub(crate) use macros::*;
 pub use spirv::include_spirv;
 /// A scalar type in a shader.
 pub type ScalarType = spirv::reflect::ScalarType;
+
+pub use any_allocator::*;
 
 pub(crate) trait Arced: Sized {
 
@@ -211,100 +214,6 @@ impl Format {
         aspects.set(ImageAspects::STENCIL, self.numeric_format_stencil().is_some());
         aspects
     }
-}
-
-/// A wrapper around any allocator implementing [`Allocator`], [`Send`] and [`Sync`].
-#[derive(Default, Clone)]
-pub enum AnyAllocator {
-    /// Uses the [`Global`] allocator.
-    ///
-    /// [`Global`]: std::alloc::Global
-    #[default]
-    Global,
-    /// Uses any allocator implementing [`Allocator`], [`Send`] and [`Sync`].
-    Custom(sync::Arc<dyn AllocatorSendSync>),
-}
-
-unsafe impl Allocator for AnyAllocator {
-
-    #[inline]
-    fn allocate(&self, layout: std::alloc::Layout) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError> {
-        match self {
-            Self::Global => std::alloc::Global.allocate(layout),
-            Self::Custom(a) => a.allocate(layout),
-        }
-    }
-
-    #[inline]
-    fn allocate_zeroed(&self, layout: std::alloc::Layout) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError> {
-        match self {
-            Self::Global => std::alloc::Global.allocate_zeroed(layout),
-            Self::Custom(a) => a.allocate_zeroed(layout),
-        }
-    }
-
-    #[inline]
-    unsafe fn deallocate(&self, ptr: std::ptr::NonNull<u8>, layout: std::alloc::Layout) {
-        unsafe {
-            match self {
-                Self::Global => std::alloc::Global.deallocate(ptr, layout),
-                Self::Custom(a) => a.deallocate(ptr, layout),
-            }
-        }
-    }
-
-    #[inline]
-    unsafe fn grow(
-        &self,
-        ptr: std::ptr::NonNull<u8>,
-        old_layout: std::alloc::Layout,
-        new_layout: std::alloc::Layout,
-    ) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError>
-    {
-        unsafe {
-            match self {
-                Self::Global => std::alloc::Global.grow(ptr, old_layout, new_layout),
-                Self::Custom(a) => a.grow(ptr, old_layout, new_layout),
-            }
-        }
-    }
-
-    #[inline]
-    unsafe fn grow_zeroed(
-        &self,
-        ptr: std::ptr::NonNull<u8>,
-        old_layout: std::alloc::Layout,
-        new_layout: std::alloc::Layout,
-    ) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError>
-    {
-        unsafe {
-            match self {
-                Self::Global => std::alloc::Global.grow_zeroed(ptr, old_layout, new_layout),
-                Self::Custom(a) => a.grow_zeroed(ptr, old_layout, new_layout)
-            }
-        }
-    }
-
-    #[inline]
-    unsafe fn shrink(
-        &self,
-        ptr: std::ptr::NonNull<u8>,
-        old_layout: std::alloc::Layout,
-        new_layout: std::alloc::Layout,
-    ) -> Result<std::ptr::NonNull<[u8]>, std::alloc::AllocError>
-    {
-        unsafe {
-            match self {
-                Self::Global => std::alloc::Global.shrink(ptr, old_layout, new_layout),
-                Self::Custom(a) => a.shrink(ptr, old_layout, new_layout),
-            }
-        }
-    }
-}
-
-/// Constructs [`AnyAllocator`] from allocator `a`.
-pub fn any_allocator<A: AllocatorSendSync + 'static>(a: A) -> AnyAllocator {
-    AnyAllocator::Custom(sync::Arc::new(a))
 }
 
 use mem::iter::CollectIn;

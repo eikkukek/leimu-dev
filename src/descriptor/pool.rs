@@ -301,549 +301,549 @@ impl DescriptorPool {
         attributes: DescriptorSetAttributes<'_>,
         pipeline_layout: &PipelineLayout,
         alloc: Option<AnyAllocator>,
-        tmp_alloc: Option<&dyn Allocator>,
     ) -> Result<PoolAllocationResult, Error> {
-        let tmp_alloc = tmp_alloc.unwrap_or(&std::alloc::Global);
-        let pipeline_layout = pipeline_layout.clone();
-        if let Some(tag) = self.tag() {
-            log::trace!("validating `DescriptorSet` `{tag}`");
-        }
-        let alloc = alloc.unwrap_or_default();
-        let &set_layout = pipeline_layout
-            .set_layouts()
-            .get(attributes.set as usize)
-            .ok_or_else(|| err!(
-                "no set `{}` in `pipeline_layout",
-                attributes.set,
-            ))?;
-        if pipeline_layout.push_descriptor_sets()[attributes.set as usize] {
-            Err(err!(
-                "`set` is a push descriptor set",
-            ))?
-        }
-        let pool = self.handle();
-        let mut buffer_count = 0;
-        let mut sampler_count = 0;
-        let mut image_count = 0;
-        let mut unique_image_info_count = 0;
-        let mut inline_uniform_count = 0;
-        for b in attributes.bindings.iter() {
-            match b.resources {
-                BindingResources::Buffer(x) => buffer_count += x.len() as u32,
-                BindingResources::Image(x) => {
-                    let len = x.len() as u32;
-                    image_count += len;
-                    unique_image_info_count += len;
-                },
-                BindingResources::Sampler(x) => {
-                    let len = x.len() as u32;
-                    sampler_count += len;
-                    unique_image_info_count += len;
-                },
-                BindingResources::ImageSampler(x) => {
-                    let len = x.len() as u32;
-                    image_count += len;
-                    sampler_count += len;
-                    unique_image_info_count += len;
-                },
-                BindingResources::InlineUniformBlock(_) => {
-                    inline_uniform_count += 1;
-                },
+        self.device().use_tmp_alloc(|tmp_alloc| {
+            let pipeline_layout = pipeline_layout.clone();
+            if let Some(tag) = self.tag() {
+                log::trace!("validating `DescriptorSet` `{tag}`");
             }
-        }
-        let mut buffers = FixedVec32::with_capacity_in(
-            buffer_count,
-            alloc.clone(),
-        ).expect("allocation with `alloc` failed");
-        let mut samplers = FixedVec32::with_capacity_in(
-            sampler_count,
-            alloc.clone(),
-        ).expect("allocation with `alloc` failed");
-        let mut images = FixedVec32::with_capacity_in(
-            image_count,
-            alloc.clone(),
-        ).expect("allocation with `alloc` failed"); 
-        let mut binding_numbers = FixedVec32::with_capacity_in(
-            attributes.bindings.len() as u32,
-            alloc.clone()
-        ).expect("allocation with `alloc` failed");
-        let mut image_infos = FixedVec32::with_capacity_in(
-            unique_image_info_count,
-            tmp_alloc,
-        ).unwrap();
-        let mut buffer_infos = FixedVec32::with_capacity_in(
-            buffer_count,
-            tmp_alloc,
-        ).unwrap();
-        let mut inline_uniform_writes = FixedVec32::with_capacity_in(
-            inline_uniform_count,
-            tmp_alloc
-        ).unwrap();
-        let mut writes = FixedVec32::with_capacity_in(
-            attributes.bindings.len() as u32,
-            tmp_alloc,
-        ).unwrap();
-        for resource in pipeline_layout.resources()
-            .iter()
-            .filter(|r| r.set == attributes.set)
-        {
-            let binding = attributes.bindings
-                .iter()
-                .find(|b| b.binding == resource.binding)
+            let alloc = alloc.unwrap_or_default();
+            let &set_layout = pipeline_layout
+                .set_layouts()
+                .get(attributes.set as usize)
                 .ok_or_else(|| err!(
-                    "`bindings` is missing binding with binding number `{}`",
-                    resource.binding,
+                    "no set `{}` in `pipeline_layout",
+                    attributes.set,
                 ))?;
-            binding_numbers.push(binding.binding);
-            match resource.ty {
-                DescriptorType::Sampler => { 
-                    let BindingResources::Sampler(s) = binding.resources else {
-                        Err(err!(
-                            "mismatched descriptor types: expected `Sampler` for binding `{}`",
-                            resource.binding,
-                        ))?
-                    };
-                    let current_len = image_infos.len();
-                    for &sampler in s.iter() {
-                        samplers.push(sampler.clone());
-                        image_infos.push(vk::DescriptorImageInfo {
-                            sampler: sampler.handle(),
-                            image_view: vk::ImageView::null(),
-                            image_layout: vk::ImageLayout::UNDEFINED,
-                        });
-                    }
-                    let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
-                    writes.push(
-                        vk::WriteDescriptorSet {
-                            descriptor_count: slice_ptr.len() as u32,
-                            p_image_info: slice_ptr.as_ptr().cast(),
-                            ..Default::default()
-                        }.dst_binding(binding.binding)
-                        .dst_array_element(0)
-                        .descriptor_type(vk::DescriptorType::SAMPLER)
-                    );
-                },
-                DescriptorType::CombinedImageSampler => {
-                    unsafe {
-                        if self.inner().attributes
-                            .pool_sizes.combined_image_sampler.is_none()
-                        {
+            if pipeline_layout.push_descriptor_sets()[attributes.set as usize] {
+                Err(err!(
+                    "`set` is a push descriptor set",
+                ))?
+            }
+            let pool = self.handle();
+            let mut buffer_count = 0;
+            let mut sampler_count = 0;
+            let mut image_count = 0;
+            let mut unique_image_info_count = 0;
+            let mut inline_uniform_count = 0;
+            for b in attributes.bindings.iter() {
+                match b.resources {
+                    BindingResources::Buffer(x) => buffer_count += x.len() as u32,
+                    BindingResources::Image(x) => {
+                        let len = x.len() as u32;
+                        image_count += len;
+                        unique_image_info_count += len;
+                    },
+                    BindingResources::Sampler(x) => {
+                        let len = x.len() as u32;
+                        sampler_count += len;
+                        unique_image_info_count += len;
+                    },
+                    BindingResources::ImageSampler(x) => {
+                        let len = x.len() as u32;
+                        image_count += len;
+                        sampler_count += len;
+                        unique_image_info_count += len;
+                    },
+                    BindingResources::InlineUniformBlock(_) => {
+                        inline_uniform_count += 1;
+                    },
+                }
+            }
+            let mut buffers = FixedVec32::with_capacity_in(
+                buffer_count,
+                alloc.clone(),
+            ).expect("allocation with `alloc` failed");
+            let mut samplers = FixedVec32::with_capacity_in(
+                sampler_count,
+                alloc.clone(),
+            ).expect("allocation with `alloc` failed");
+            let mut images = FixedVec32::with_capacity_in(
+                image_count,
+                alloc.clone(),
+            ).expect("allocation with `alloc` failed"); 
+            let mut binding_numbers = FixedVec32::with_capacity_in(
+                attributes.bindings.len() as u32,
+                alloc.clone()
+            ).expect("allocation with `alloc` failed");
+            let mut image_infos = FixedVec32::with_capacity_in(
+                unique_image_info_count,
+                tmp_alloc,
+            ).unwrap();
+            let mut buffer_infos = FixedVec32::with_capacity_in(
+                buffer_count,
+                tmp_alloc,
+            ).unwrap();
+            let mut inline_uniform_writes = FixedVec32::with_capacity_in(
+                inline_uniform_count,
+                tmp_alloc
+            ).unwrap();
+            let mut writes = FixedVec32::with_capacity_in(
+                attributes.bindings.len() as u32,
+                tmp_alloc,
+            ).unwrap();
+            for resource in pipeline_layout.resources()
+                .iter()
+                .filter(|r| r.set == attributes.set)
+            {
+                let binding = attributes.bindings
+                    .iter()
+                    .find(|b| b.binding == resource.binding)
+                    .ok_or_else(|| err!(
+                        "`bindings` is missing binding with binding number `{}`",
+                        resource.binding,
+                    ))?;
+                binding_numbers.push(binding.binding);
+                match resource.ty {
+                    DescriptorType::Sampler => { 
+                        let BindingResources::Sampler(s) = binding.resources else {
                             Err(err!(
-                                "descriptor type is `CombinedImageSampler`, but the descriptor was created with {}",
-                                "`DescriptorPoolSizes::combined_image_sampler` set to `None`",
+                                "mismatched descriptor types: expected `Sampler` for binding `{}`",
+                                resource.binding,
                             ))?
+                        };
+                        let current_len = image_infos.len();
+                        for &sampler in s.iter() {
+                            samplers.push(sampler.clone());
+                            image_infos.push(vk::DescriptorImageInfo {
+                                sampler: sampler.handle(),
+                                image_view: vk::ImageView::null(),
+                                image_layout: vk::ImageLayout::UNDEFINED,
+                            });
                         }
-                    }
-                    let BindingResources::ImageSampler(s) = binding.resources else {
-                        Err(err!(
-                            "mismatched descriptor types: expected `ImageSampler` for binding `{}`",
-                            resource.binding,
-                        ))?
-                    };
-                    let current_len = image_infos.len();
-                    for (i, image_sampler) in s.iter().copied().enumerate() {
-                        samplers.push(image_sampler.sampler.clone());
-                        images.push(ImageResource {
-                            view: image_sampler.image_view.clone(),
-                            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                            access: vk::AccessFlags2::SHADER_SAMPLED_READ,
-                            stage: resource.execution_model.into(),
-                        });
-                        if !image_sampler.image_view
-                            .image()
-                            .usage()
-                            .contains(ImageUsages::SAMPLED)
-                        {
-                            Err(err!(
-                                "the image of the image view at binding `{}` and index `{i}` wasn't created with the `SAMPLED` usage",
-                                binding.binding,
-                            ))?
-                        }
-                        image_infos.push(vk::DescriptorImageInfo {
-                            sampler: image_sampler.sampler.handle(),
-                            image_view: image_sampler.image_view.handle(),
-                            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                        });
-                    }
-                    let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
-                    writes.push(
-                        vk::WriteDescriptorSet {
-                            descriptor_count: slice_ptr.len() as u32,
-                            p_image_info: slice_ptr.as_ptr().cast(),
-                            ..Default::default()
-                        }.dst_binding(binding.binding)
-                        .dst_array_element(0)
-                        .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-                    );
-                },
-                DescriptorType::SampledImage => {
-                    unsafe {
-                        if self.inner().attributes
-                            .pool_sizes.sampled_image.is_none()
-                        {
-                            Err(err!(
-                                "descriptor type is `SampledImage`, but the descriptor was created with {}",
-                                "`DescriptorPoolSizes::sampled_image` set to `None`",
-                            ))?
-                        }
-                    }
-                    let BindingResources::Image(s) = binding.resources else {
-                        Err(err!(
-                            "mismatched descriptor types: expected `Image` for binding `{}`",
-                            resource.binding,
-                        ))?
-                    };
-                    let current_len = image_infos.len();
-                    for (i, view) in s.iter().copied().enumerate() {
-                        images.push(ImageResource {
-                            view: view.clone(),
-                            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                            access: vk::AccessFlags2::SHADER_SAMPLED_READ,
-                            stage: resource.execution_model.into(),
-                        });
-                        if !view
-                            .image()
-                            .usage()
-                            .contains(ImageUsages::SAMPLED)
-                        {
-                            Err(err!(
-                                "the image of the image view at binding `{}` and index `{i}` wasn't created with the `SAMPLED` usage",
-                                binding.binding,
-                            ))?
-                        }
-                        image_infos.push(vk::DescriptorImageInfo {
-                            sampler: vk::Sampler::null(),
-                            image_view: view.handle(),
-                            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                        });
-                    }
-                    let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
-                    writes.push(
-                        vk::WriteDescriptorSet {
-                            descriptor_count: slice_ptr.len() as u32,
-                            p_image_info: slice_ptr.as_ptr().cast(),
-                            ..Default::default()
-                        }.dst_binding(binding.binding)
-                        .dst_array_element(0)
-                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                    );
-                },
-                DescriptorType::StorageImage => {
-                    unsafe {
-                        if self.inner().attributes
-                            .pool_sizes.storage_image.is_none()
-                        {
-                            Err(err!(
-                                "descriptor type is `StorageImage`, but the descriptor was created with {}",
-                                "`DescriptorPoolSizes::storage_image` set to `None`",
-                            ))?
-                        }
-                    }
-                    let BindingResources::Image(s) = binding.resources else {
-                        Err(err!(
-                            "mismatched descriptor types: expected `Image` for binding `{}`",
-                            resource.binding,
-                        ))?
-                    };
-                    let current_len = image_infos.len();
-                    let format = resource.image_format;
-                    let image_attributes = resource.image_attributes;
-                    for (i, view) in s.iter().copied().enumerate() {
-                        if format != Format::Undefined
-                            && view.format() != format
-                        {
-                            Err(err!(
-                                "image format mismatch: the shader resource image format is `{format}`, but the view format is `{}`",
-                                view.format(),
-                            ))?
-                        }
-                        let features = LazyCell::new(|| self
-                            .device()
-                            .query_format_features_image(view.format())
+                        let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
+                        writes.push(
+                            vk::WriteDescriptorSet {
+                                descriptor_count: slice_ptr.len() as u32,
+                                p_image_info: slice_ptr.as_ptr().cast(),
+                                ..Default::default()
+                            }.dst_binding(binding.binding)
+                            .dst_array_element(0)
+                            .descriptor_type(vk::DescriptorType::SAMPLER)
                         );
-                        if image_attributes.contains(ShaderImageAttributes::WRITE_WITHOUT_FORMAT)
-                            && !features.contains(FormatFeatures::STORAGE_WRITE_WITHOUT_FORMAT)
-                        {
-                            Err(err!(
-                                "shader image is written to without format, but image format `{}` does not support `{}`",
-                                view.format(),
-                                "STORAGE_WRITE_WITHOUT_FORMAT"
-                            ))?
-                        }
-                        if image_attributes.contains(ShaderImageAttributes::READ_WITHOUT_FORMAT)
-                            && !features.contains(FormatFeatures::STORAGE_READ_WITHOUT_FORMAT)
-                        {
-                            Err(err!(
-                                "shader image is written to without format, but image format `{}` does not support `{}`",
-                                view.format(),
-                                "STORAGE_READ_WITHOUT_FORMAT"
-                            ))?
-                        }
-                        if resource.image_attributes.contains(ShaderImageAttributes::STORAGE_ATOMIC)
-                            && !features.contains(FormatFeatures::STORAGE_IMAGE_ATOMIC)
-                        {
-                            Err(err!(
-                                "shader image is used in atomic operations, but image format `{}` does not support `{}`",
-                                view.format(),
-                                "STORAGE_IMAGE_ATOMIC"
-                            ))?
-                        }
-                        images.push(ImageResource {
-                            view: view.clone(),
-                            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                            access:
-                                vk::AccessFlags2::SHADER_STORAGE_READ
-                                | vk::AccessFlags2::SHADER_STORAGE_WRITE,
-                            stage: resource.execution_model.into(),
-                        });
-                        if !view
-                            .image()
-                            .usage()
-                            .contains(ImageUsages::STORAGE)
-                        {
-                            Err(err!(
-                                "the image of the image view at binding `{}` and index `{i}` wasn't created with the `STORAGE` usage",
-                                binding.binding,
-                            ))?
-                        }
-                        image_infos.push(vk::DescriptorImageInfo {
-                            sampler: vk::Sampler::null(),
-                            image_view: view.handle(),
-                            image_layout: vk::ImageLayout::GENERAL,
-                        });
-                    }
-                    let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
-                    writes.push(
-                        vk::WriteDescriptorSet {
-                            descriptor_count: slice_ptr.len() as u32,
-                            p_image_info: slice_ptr.as_ptr().cast(),
-                            ..Default::default()
-                        }.dst_binding(binding.binding)
-                        .dst_array_element(0)
-                        .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
-                    );
-                },
-                DescriptorType::UniformTexelBuffer | DescriptorType::StorageTexelBuffer => { todo!() },
-                DescriptorType::UniformBuffer => {
-                    unsafe {
-                        if self.inner().attributes
-                            .pool_sizes.uniform_buffer.is_none()
-                        {
-                            Err(err!(
-                                "descriptor type is `UniformBuffer`, but the descriptor was created with {}",
-                                "`DescriptorPoolSizes::uniform_buffer` set to `None`",
-                            ))?
-                        }
-                    }
-                    let BindingResources::Buffer(buf) = binding.resources else {
-                        Err(err!(
-                            "mismatched descriptor types: expected `Buffer` for binding `{}`",
-                            resource.binding,
-                        ))?
-                    };
-                    let current_len = buffer_infos.len();
-                    for (i, buf) in buf.iter().copied().enumerate() {
-                        buffers.push(BufferResource {
-                            buffer: buf.buffer.clone(),
-                            access: vk::AccessFlags2::UNIFORM_READ,
-                            stage: resource.execution_model.into(),
-                        });
-                        if !buf.buffer
-                            .usage()
-                            .contains(BufferUsages::UNIFORM_BUFFER)
-                        {
-                            Err(err!(
-                                "the buffer at binding `{}` and index `{i}` wasn't created with the `UNIFORM_BUFFER` usage",
-                                binding.binding,
-                            ))?
-                        }
-                        if buf.offset >= buf.buffer.size() {
-                            Err(err!(
-                                "the `BufferBinding::offset` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
-                                binding.binding,
-                                buf.buffer.size(),
-                            ))?
-                        }
-                        let mut range = vk::WHOLE_SIZE;
-                        if let Some(r) = buf.range {
-                            range = r.get();
-                            if buf.offset + r.get() > buf.buffer.size() {
+                    },
+                    DescriptorType::CombinedImageSampler => {
+                        unsafe {
+                            if self.inner().attributes
+                                .pool_sizes.combined_image_sampler.is_none()
+                            {
                                 Err(err!(
-                                    "the `BufferBinding::offset` + `range` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
+                                    "descriptor type is `CombinedImageSampler`, but the descriptor was created with {}",
+                                    "`DescriptorPoolSizes::combined_image_sampler` set to `None`",
+                                ))?
+                            }
+                        }
+                        let BindingResources::ImageSampler(s) = binding.resources else {
+                            Err(err!(
+                                "mismatched descriptor types: expected `ImageSampler` for binding `{}`",
+                                resource.binding,
+                            ))?
+                        };
+                        let current_len = image_infos.len();
+                        for (i, image_sampler) in s.iter().copied().enumerate() {
+                            samplers.push(image_sampler.sampler.clone());
+                            images.push(ImageResource {
+                                view: image_sampler.image_view.clone(),
+                                layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                                access: vk::AccessFlags2::SHADER_SAMPLED_READ,
+                                stage: resource.execution_model.into(),
+                            });
+                            if !image_sampler.image_view
+                                .image()
+                                .usage()
+                                .contains(ImageUsages::SAMPLED)
+                            {
+                                Err(err!(
+                                    "the image of the image view at binding `{}` and index `{i}` wasn't created with the `SAMPLED` usage",
+                                    binding.binding,
+                                ))?
+                            }
+                            image_infos.push(vk::DescriptorImageInfo {
+                                sampler: image_sampler.sampler.handle(),
+                                image_view: image_sampler.image_view.handle(),
+                                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                            });
+                        }
+                        let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
+                        writes.push(
+                            vk::WriteDescriptorSet {
+                                descriptor_count: slice_ptr.len() as u32,
+                                p_image_info: slice_ptr.as_ptr().cast(),
+                                ..Default::default()
+                            }.dst_binding(binding.binding)
+                            .dst_array_element(0)
+                            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                        );
+                    },
+                    DescriptorType::SampledImage => {
+                        unsafe {
+                            if self.inner().attributes
+                                .pool_sizes.sampled_image.is_none()
+                            {
+                                Err(err!(
+                                    "descriptor type is `SampledImage`, but the descriptor was created with {}",
+                                    "`DescriptorPoolSizes::sampled_image` set to `None`",
+                                ))?
+                            }
+                        }
+                        let BindingResources::Image(s) = binding.resources else {
+                            Err(err!(
+                                "mismatched descriptor types: expected `Image` for binding `{}`",
+                                resource.binding,
+                            ))?
+                        };
+                        let current_len = image_infos.len();
+                        for (i, view) in s.iter().copied().enumerate() {
+                            images.push(ImageResource {
+                                view: view.clone(),
+                                layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                                access: vk::AccessFlags2::SHADER_SAMPLED_READ,
+                                stage: resource.execution_model.into(),
+                            });
+                            if !view
+                                .image()
+                                .usage()
+                                .contains(ImageUsages::SAMPLED)
+                            {
+                                Err(err!(
+                                    "the image of the image view at binding `{}` and index `{i}` wasn't created with the `SAMPLED` usage",
+                                    binding.binding,
+                                ))?
+                            }
+                            image_infos.push(vk::DescriptorImageInfo {
+                                sampler: vk::Sampler::null(),
+                                image_view: view.handle(),
+                                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                            });
+                        }
+                        let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
+                        writes.push(
+                            vk::WriteDescriptorSet {
+                                descriptor_count: slice_ptr.len() as u32,
+                                p_image_info: slice_ptr.as_ptr().cast(),
+                                ..Default::default()
+                            }.dst_binding(binding.binding)
+                            .dst_array_element(0)
+                            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        );
+                    },
+                    DescriptorType::StorageImage => {
+                        unsafe {
+                            if self.inner().attributes
+                                .pool_sizes.storage_image.is_none()
+                            {
+                                Err(err!(
+                                    "descriptor type is `StorageImage`, but the descriptor was created with {}",
+                                    "`DescriptorPoolSizes::storage_image` set to `None`",
+                                ))?
+                            }
+                        }
+                        let BindingResources::Image(s) = binding.resources else {
+                            Err(err!(
+                                "mismatched descriptor types: expected `Image` for binding `{}`",
+                                resource.binding,
+                            ))?
+                        };
+                        let current_len = image_infos.len();
+                        let format = resource.image_format;
+                        let image_attributes = resource.image_attributes;
+                        for (i, view) in s.iter().copied().enumerate() {
+                            if format != Format::Undefined
+                                && view.format() != format
+                            {
+                                Err(err!(
+                                    "image format mismatch: the shader resource image format is `{format}`, but the view format is `{}`",
+                                    view.format(),
+                                ))?
+                            }
+                            let features = LazyCell::new(|| self
+                                .device()
+                                .query_format_features_image(view.format())
+                            );
+                            if image_attributes.contains(ShaderImageAttributes::WRITE_WITHOUT_FORMAT)
+                                && !features.contains(FormatFeatures::STORAGE_WRITE_WITHOUT_FORMAT)
+                            {
+                                Err(err!(
+                                    "shader image is written to without format, but image format `{}` does not support `{}`",
+                                    view.format(),
+                                    "STORAGE_WRITE_WITHOUT_FORMAT"
+                                ))?
+                            }
+                            if image_attributes.contains(ShaderImageAttributes::READ_WITHOUT_FORMAT)
+                                && !features.contains(FormatFeatures::STORAGE_READ_WITHOUT_FORMAT)
+                            {
+                                Err(err!(
+                                    "shader image is written to without format, but image format `{}` does not support `{}`",
+                                    view.format(),
+                                    "STORAGE_READ_WITHOUT_FORMAT"
+                                ))?
+                            }
+                            if resource.image_attributes.contains(ShaderImageAttributes::STORAGE_ATOMIC)
+                                && !features.contains(FormatFeatures::STORAGE_IMAGE_ATOMIC)
+                            {
+                                Err(err!(
+                                    "shader image is used in atomic operations, but image format `{}` does not support `{}`",
+                                    view.format(),
+                                    "STORAGE_IMAGE_ATOMIC"
+                                ))?
+                            }
+                            images.push(ImageResource {
+                                view: view.clone(),
+                                layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                                access:
+                                    vk::AccessFlags2::SHADER_STORAGE_READ
+                                    | vk::AccessFlags2::SHADER_STORAGE_WRITE,
+                                stage: resource.execution_model.into(),
+                            });
+                            if !view
+                                .image()
+                                .usage()
+                                .contains(ImageUsages::STORAGE)
+                            {
+                                Err(err!(
+                                    "the image of the image view at binding `{}` and index `{i}` wasn't created with the `STORAGE` usage",
+                                    binding.binding,
+                                ))?
+                            }
+                            image_infos.push(vk::DescriptorImageInfo {
+                                sampler: vk::Sampler::null(),
+                                image_view: view.handle(),
+                                image_layout: vk::ImageLayout::GENERAL,
+                            });
+                        }
+                        let slice_ptr = NonNull::from_ref(&image_infos[current_len as usize..]);
+                        writes.push(
+                            vk::WriteDescriptorSet {
+                                descriptor_count: slice_ptr.len() as u32,
+                                p_image_info: slice_ptr.as_ptr().cast(),
+                                ..Default::default()
+                            }.dst_binding(binding.binding)
+                            .dst_array_element(0)
+                            .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
+                        );
+                    },
+                    DescriptorType::UniformTexelBuffer | DescriptorType::StorageTexelBuffer => { todo!() },
+                    DescriptorType::UniformBuffer => {
+                        unsafe {
+                            if self.inner().attributes
+                                .pool_sizes.uniform_buffer.is_none()
+                            {
+                                Err(err!(
+                                    "descriptor type is `UniformBuffer`, but the descriptor was created with {}",
+                                    "`DescriptorPoolSizes::uniform_buffer` set to `None`",
+                                ))?
+                            }
+                        }
+                        let BindingResources::Buffer(buf) = binding.resources else {
+                            Err(err!(
+                                "mismatched descriptor types: expected `Buffer` for binding `{}`",
+                                resource.binding,
+                            ))?
+                        };
+                        let current_len = buffer_infos.len();
+                        for (i, buf) in buf.iter().copied().enumerate() {
+                            buffers.push(BufferResource {
+                                buffer: buf.buffer.clone(),
+                                access: vk::AccessFlags2::UNIFORM_READ,
+                                stage: resource.execution_model.into(),
+                            });
+                            if !buf.buffer
+                                .usage()
+                                .contains(BufferUsages::UNIFORM_BUFFER)
+                            {
+                                Err(err!(
+                                    "the buffer at binding `{}` and index `{i}` wasn't created with the `UNIFORM_BUFFER` usage",
+                                    binding.binding,
+                                ))?
+                            }
+                            if buf.offset >= buf.buffer.size() {
+                                Err(err!(
+                                    "the `BufferBinding::offset` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
                                     binding.binding,
                                     buf.buffer.size(),
                                 ))?
                             }
+                            let mut range = vk::WHOLE_SIZE;
+                            if let Some(r) = buf.range {
+                                range = r.get();
+                                if buf.offset + r.get() > buf.buffer.size() {
+                                    Err(err!(
+                                        "the `BufferBinding::offset` + `range` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
+                                        binding.binding,
+                                        buf.buffer.size(),
+                                    ))?
+                                }
+                            }
+                            buffer_infos.push(vk::DescriptorBufferInfo {
+                                buffer: buf.buffer.handle(),
+                                offset: buf.offset,
+                                range,
+                            });
                         }
-                        buffer_infos.push(vk::DescriptorBufferInfo {
-                            buffer: buf.buffer.handle(),
-                            offset: buf.offset,
-                            range,
-                        });
-                    }
-                    let slice_ptr = NonNull::from_ref(&buffer_infos[current_len as usize..]);
-                    writes.push(
-                        vk::WriteDescriptorSet {
-                            descriptor_count: slice_ptr.len() as u32,
-                            p_buffer_info: slice_ptr.as_ptr().cast(),
-                            ..Default::default()
-                        }.dst_binding(binding.binding)
-                        .dst_array_element(0)
-                        .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
-                    );
-                },
-                DescriptorType::StorageBuffer => {
-                    unsafe {
-                        if self.inner().attributes
-                            .pool_sizes.storage_buffer.is_none()
-                        {
-                            Err(err!(
-                                "descriptor type is `StorageBuffer`, but the descriptor was created with {}",
-                                "`DescriptorPoolSizes::storage_buffer` set to `None`",
-                            ))?
-                        }
-                    }
-                    let BindingResources::Buffer(buf) = binding.resources else {
-                        Err(err!(
-                            "mismatched descriptor types: expected `Buffer` for binding `{}`",
-                            resource.binding,
-                        ))?
-                    };
-                    let current_len = buffer_infos.len();
-                    for (i, buf) in buf.iter().copied().enumerate() {
-                        buffers.push(BufferResource {
-                            buffer: buf.buffer.clone(),
-                            access:
-                                vk::AccessFlags2::SHADER_STORAGE_READ
-                                | vk::AccessFlags2::SHADER_STORAGE_WRITE,
-                            stage: resource.execution_model.into(),
-                        });
-                        if !buf.buffer
-                            .usage()
-                            .contains(BufferUsages::STORAGE_BUFFER)
-                        {
-                            Err(err!(
-                                "the buffer at binding `{}` and index `{i}` wasn't created with the `STORAGE_BUFFER` usage",
-                                binding.binding,
-                            ))?
-                        }
-                        if buf.offset >= buf.buffer.size() {
-                            Err(err!(
-                                "the `BufferBinding::offset` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
-                                binding.binding,
-                                buf.buffer.size(),
-                            ))?
-                        }
-                        let mut range = vk::WHOLE_SIZE;
-                        if let Some(r) = buf.range {
-                            range = r.get();
-                            if buf.offset + r.get() > buf.buffer.size() {
+                        let slice_ptr = NonNull::from_ref(&buffer_infos[current_len as usize..]);
+                        writes.push(
+                            vk::WriteDescriptorSet {
+                                descriptor_count: slice_ptr.len() as u32,
+                                p_buffer_info: slice_ptr.as_ptr().cast(),
+                                ..Default::default()
+                            }.dst_binding(binding.binding)
+                            .dst_array_element(0)
+                            .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
+                        );
+                    },
+                    DescriptorType::StorageBuffer => {
+                        unsafe {
+                            if self.inner().attributes
+                                .pool_sizes.storage_buffer.is_none()
+                            {
                                 Err(err!(
-                                    "the `BufferBinding::offset` + `range` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
+                                    "descriptor type is `StorageBuffer`, but the descriptor was created with {}",
+                                    "`DescriptorPoolSizes::storage_buffer` set to `None`",
+                                ))?
+                            }
+                        }
+                        let BindingResources::Buffer(buf) = binding.resources else {
+                            Err(err!(
+                                "mismatched descriptor types: expected `Buffer` for binding `{}`",
+                                resource.binding,
+                            ))?
+                        };
+                        let current_len = buffer_infos.len();
+                        for (i, buf) in buf.iter().copied().enumerate() {
+                            buffers.push(BufferResource {
+                                buffer: buf.buffer.clone(),
+                                access:
+                                    vk::AccessFlags2::SHADER_STORAGE_READ
+                                    | vk::AccessFlags2::SHADER_STORAGE_WRITE,
+                                stage: resource.execution_model.into(),
+                            });
+                            if !buf.buffer
+                                .usage()
+                                .contains(BufferUsages::STORAGE_BUFFER)
+                            {
+                                Err(err!(
+                                    "the buffer at binding `{}` and index `{i}` wasn't created with the `STORAGE_BUFFER` usage",
+                                    binding.binding,
+                                ))?
+                            }
+                            if buf.offset >= buf.buffer.size() {
+                                Err(err!(
+                                    "the `BufferBinding::offset` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
                                     binding.binding,
                                     buf.buffer.size(),
                                 ))?
                             }
+                            let mut range = vk::WHOLE_SIZE;
+                            if let Some(r) = buf.range {
+                                range = r.get();
+                                if buf.offset + r.get() > buf.buffer.size() {
+                                    Err(err!(
+                                        "the `BufferBinding::offset` + `range` at binding `{}` and index `{i}` is out of bounds of the buffer's size `{}`",
+                                        binding.binding,
+                                        buf.buffer.size(),
+                                    ))?
+                                }
+                            }
+                            buffer_infos.push(vk::DescriptorBufferInfo {
+                                buffer: buf.buffer.handle(),
+                                offset: buf.offset,
+                                range,
+                            });
                         }
-                        buffer_infos.push(vk::DescriptorBufferInfo {
-                            buffer: buf.buffer.handle(),
-                            offset: buf.offset,
-                            range,
-                        });
-                    }
-                    let slice_ptr = NonNull::from_ref(&buffer_infos[current_len as usize..]);
-                    writes.push(
-                        vk::WriteDescriptorSet {
-                            descriptor_count: slice_ptr.len() as u32,
-                            p_buffer_info: slice_ptr.as_ptr().cast(),
-                            ..Default::default()
-                        }.dst_binding(binding.binding)
-                        .dst_array_element(0)
-                        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                    );
-                },
-                DescriptorType::InlineUniformBlock => {
-                    unsafe {
-                        if self.inner().attributes
-                            .pool_sizes.inline_uniform_block.is_none()
-                        {
+                        let slice_ptr = NonNull::from_ref(&buffer_infos[current_len as usize..]);
+                        writes.push(
+                            vk::WriteDescriptorSet {
+                                descriptor_count: slice_ptr.len() as u32,
+                                p_buffer_info: slice_ptr.as_ptr().cast(),
+                                ..Default::default()
+                            }.dst_binding(binding.binding)
+                            .dst_array_element(0)
+                            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                        );
+                    },
+                    DescriptorType::InlineUniformBlock => {
+                        unsafe {
+                            if self.inner().attributes
+                                .pool_sizes.inline_uniform_block.is_none()
+                            {
+                                Err(err!(
+                                    "descriptor type is `InlineUniformBlock`, but the descriptor was created with {}",
+                                    "`DescriptorPoolSizes::inline_uniform_block` set to `None`",
+                                ))?
+                            }
+                        }
+                        let BindingResources::InlineUniformBlock(inline) = binding.resources else {
                             Err(err!(
-                                "descriptor type is `InlineUniformBlock`, but the descriptor was created with {}",
-                                "`DescriptorPoolSizes::inline_uniform_block` set to `None`",
+                                "mismatched descriptor types: expected `InlineUniformBlock` for binding `{}`",
+                                resource.binding,
+                            ))?
+                        };
+                        if !inline.data.len().is_multiple_of(4) {
+                            Err(err!(
+                                "the length of the `data` `{}` of a `InlineUniformBlock` binding at binding number `{}` is not a multiple of `4`",
+                                inline.data.len(),
+                                binding.binding,
                             ))?
                         }
-                    }
-                    let BindingResources::InlineUniformBlock(inline) = binding.resources else {
-                        Err(err!(
-                            "mismatched descriptor types: expected `InlineUniformBlock` for binding `{}`",
-                            resource.binding,
-                        ))?
-                    };
-                    if !inline.data.len().is_multiple_of(4) {
-                        Err(err!(
-                            "the length of the `data` `{}` of a `InlineUniformBlock` binding at binding number `{}` is not a multiple of `4`",
-                            inline.data.len(),
-                            binding.binding,
-                        ))?
-                    }
-                    let write: *mut vk::WriteDescriptorSetInlineUniformBlock = inline_uniform_writes
-                        .push_mut(vk::WriteDescriptorSetInlineUniformBlock::default()
-                            .data(inline.data)
+                        let write: *mut vk::WriteDescriptorSetInlineUniformBlock = inline_uniform_writes
+                            .push_mut(vk::WriteDescriptorSetInlineUniformBlock::default()
+                                .data(inline.data)
+                            );
+                        writes.push(
+                            vk::WriteDescriptorSet {
+                                descriptor_count: inline.data.len() as u32,
+                                ..Default::default()
+                            }.dst_binding(binding.binding)
+                            .dst_array_element(0)
+                            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                            // SAFETY: `FixedVec` doesn't reallocate.
+                            .push_next(unsafe { &mut *write })
                         );
-                    writes.push(
-                        vk::WriteDescriptorSet {
-                            descriptor_count: inline.data.len() as u32,
-                            ..Default::default()
-                        }.dst_binding(binding.binding)
-                        .dst_array_element(0)
-                        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                        // SAFETY: `FixedVec` doesn't reallocate.
-                        .push_next(unsafe { &mut *write })
-                    );
-                },
+                    },
+                }
             }
-        }
-        let mut handle = vk::DescriptorSet::null();
-        if let Err(res) = unsafe { self.device()
-            .functions()
-            .allocate_descriptor_sets(
-                &vk::DescriptorSetAllocateInfo::default()
-                    .descriptor_pool(*pool)
-                    .set_layouts(&[set_layout]),
-                slice::from_mut(&mut handle),
-            )
-        } {
-            if res == vk::Result::ERROR_FRAGMENTED_POOL {
-                return Ok(PoolAllocationResult::Fragmented)
-            } else if res == vk::Result::ERROR_OUT_OF_POOL_MEMORY {
-                return Ok(PoolAllocationResult::OutOfPoolMemory)
-            } else {
-                Err(Error::new(Some(res), "`vkAllocateDescriptorSets` failed"))?
-            }
-        }
-        for write in &mut writes {
-            write.dst_set = handle;
-        }
-        unsafe {
-            self.device()
+            let mut handle = vk::DescriptorSet::null();
+            if let Err(res) = unsafe { self.device()
                 .functions()
-                .update_descriptor_sets(
-                    &writes, &[],
-                );
-        }
-        Ok(PoolAllocationResult::Ok(unsafe {
-            DescriptorSet::new(
-                self.clone(),
-                handle,
-                pipeline_layout,
-                attributes,
-                binding_numbers,
-                DescriptorSetResources {
-                    buffers,
-                    images,
-                    _samplers: samplers,
-                })
-        }))
+                .allocate_descriptor_sets(
+                    &vk::DescriptorSetAllocateInfo::default()
+                        .descriptor_pool(*pool)
+                        .set_layouts(&[set_layout]),
+                    slice::from_mut(&mut handle),
+                )
+            } {
+                if res == vk::Result::ERROR_FRAGMENTED_POOL {
+                    return Ok(PoolAllocationResult::Fragmented)
+                } else if res == vk::Result::ERROR_OUT_OF_POOL_MEMORY {
+                    return Ok(PoolAllocationResult::OutOfPoolMemory)
+                } else {
+                    Err(Error::new(Some(res), "`vkAllocateDescriptorSets` failed"))?
+                }
+            }
+            for write in &mut writes {
+                write.dst_set = handle;
+            }
+            unsafe {
+                self.device()
+                    .functions()
+                    .update_descriptor_sets(
+                        &writes, &[],
+                    );
+            }
+            Ok(PoolAllocationResult::Ok(unsafe {
+                DescriptorSet::new(
+                    self.clone(),
+                    handle,
+                    pipeline_layout,
+                    attributes,
+                    binding_numbers,
+                    DescriptorSetResources {
+                        buffers,
+                        images,
+                        _samplers: samplers,
+                    })
+            }))
+        }) 
     }
 
     pub(super) unsafe fn free_descriptor_set(&self, set: vk::DescriptorSet) {

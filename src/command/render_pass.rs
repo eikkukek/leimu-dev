@@ -1810,7 +1810,7 @@ impl<'a, 'b, 'buffer> ActiveRenderPass<'a, 'b, 'buffer> {
             .command_buffer
             .device().clone();
         device
-            .use_tmp_arena(|alloc| {
+            .use_tmp_alloc(|alloc| {
                 if !matches!(self.bound_pipeline, BoundPipeline::Vertex { .. }) {
                     Err(err!(
                         "vertex pipeline not bound"

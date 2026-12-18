@@ -102,9 +102,9 @@ impl PipelineLayoutType
     /// [`Vertex`]: ExecutionModel::Vertex
     /// [`Fragment`]: ExecutionModel::Fragment
     #[inline]
-    pub fn vertex(
-        vertex: &ShaderStage,
-        fragment: Option<&ShaderStage>,
+    pub fn vertex<'a>(
+        vertex: &'a ShaderStage,
+        fragment: impl Into<Option<&'a ShaderStage>>,
     ) -> Result<Self, ShaderReflectError>
     {
         if vertex.entry_point().execution_model != ExecutionModel::Vertex {
@@ -114,6 +114,7 @@ impl PipelineLayoutType
             })?
         }
         let fragment = fragment
+            .into()
             .into_iter()
             .try_fold(
                 None,
@@ -162,13 +163,15 @@ impl PipelineLayoutType
     /// [`Mesh`]: ExecutionModel::Mesh
     /// [`Fragment`]: ExecutionModel::Fragment
     #[inline]
-    pub fn mesh(
-        task: Option<ShaderStage>,
-        mesh: ShaderStage,
-        fragment: Option<ShaderStage>
+    pub fn mesh<'a>(
+        task: impl Into<Option<&'a ShaderStage>>,
+        mesh: &'a ShaderStage,
+        fragment: impl Into<Option<&'a ShaderStage>>
     ) -> Result<Self, ShaderReflectError>
     {
         let task = task
+            .into()
+            .cloned()
             .into_iter()
             .try_fold(
                 None,
@@ -188,7 +191,7 @@ impl PipelineLayoutType
                     Result::<_, ShaderReflectError>::Ok(Some(task))
                 }
             )?;
-
+        let mesh = mesh.clone();
         if mesh.entry_point().execution_model != ExecutionModel::Mesh {
             Err(ShaderReflectError::MismatchedShaderStage {
                 expected: ExecutionModel::Mesh,
@@ -203,6 +206,8 @@ impl PipelineLayoutType
             Err(ShaderReflectError::MeshShaderNotEnabled)?
         }
         let fragment = fragment
+            .into()
+            .cloned()
             .into_iter()
             .try_fold(
                 None,

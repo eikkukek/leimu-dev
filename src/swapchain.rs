@@ -1,7 +1,4 @@
-use std::{
-    time::Duration,
-    alloc::Global,
-};
+use std::time::Duration;
 
 use core::mem::DropGuard;
 
@@ -23,7 +20,6 @@ pub struct SwapchainImageView<'a, 'b> {
     view: ImageView,
     image_index: u32,
     swapchain: &'a Swapchain<'b>,
-    alloc: &'a dyn Allocator,
     timeout: Duration,
 }
 
@@ -548,7 +544,6 @@ impl<'a> Swapchain<'a> {
     pub fn acquire_next_image<'b>(
         &'b self,
         timeout: Duration,
-        alloc: Option<&'b dyn Allocator>,
     ) -> Result<AcquireImageResult<'b, 'a>, Error>
     { 
         let mut lock = self.inner.state.lock();
@@ -648,7 +643,6 @@ impl<'a> Swapchain<'a> {
                 view,
                 image_index: index,
                 swapchain: self,
-                alloc: alloc.unwrap_or(&Global),
                 timeout,
             };
             lock.image_active = true;
@@ -680,7 +674,6 @@ impl<'a> Swapchain<'a> {
         &self,
         view: &ImageView,
         image_index: u32,
-        alloc: &dyn Allocator,
         timeout: Duration,
     ) -> Result<(), Error>
     {
@@ -702,7 +695,7 @@ impl<'a> Swapchain<'a> {
             },
         );
         recorder.finish();
-        let _poll = device.poll([&mut *command_buffer], Some(alloc))?;
+        let _poll = device.poll([&mut *command_buffer])?;
         lock.frame_index = (lock.frame_index + 1) % lock.in_flight_fences.len();
         let swapchain_functions = device
             .get_feature(vk_khr::swapchain::NAME)
@@ -760,7 +753,6 @@ impl Drop for SwapchainImageView<'_, '_> {
         if let Err(err) = self.swapchain.present(
             &self.view,
             self.image_index,
-            self.alloc,
             self.timeout
         ) {
             self.swapchain.inner.state

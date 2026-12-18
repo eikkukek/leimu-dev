@@ -512,7 +512,7 @@ impl ShaderModule {
         &self,
         attributes: ShaderStageAttributes<'_>,
     ) -> Result<ShaderStage, ShaderReflectError> {
-        self.device().use_tmp_arena(|arena| {
+        self.device().use_tmp_alloc(|arena| {
             ShaderStage::new(
                 self.clone(),
                 attributes,

@@ -853,7 +853,7 @@ impl Image {
         let mut scoped_states = NonNull::dangling();
         let mut states = NonNull::dangling();
         let pack_allocation = pack_alloc(
-            &AnyAllocator::Global,
+            &AnyAllocator::default(),
             [
                 pack_block(&mut inner, 1).unwrap(),
                 pack_block(&mut scoped_states, states_len).unwrap(),
@@ -903,7 +903,7 @@ impl Image {
         Self {
             tag: (None, 0),
             inner,
-            allocator: AnyAllocator::Global,
+            allocator: default(),
         }
     }
 }
