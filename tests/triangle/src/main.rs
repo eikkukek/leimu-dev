@@ -6,7 +6,6 @@ use core::{
 use leimu::{
     mem::arena::Arena,
     include_spirv,
-    pipeline_state,
 };
 
 use cwinit::{run_app, Event, winit::{self, event::WindowEvent}};
@@ -37,6 +36,8 @@ fn main() -> Result<(), leimu::AnyError> {
     if let Some(res) = run_app::<_, leimu::AnyError>(async |mut event_loop| {
         let instance = leimu::Instance
             ::new_in_display(
+                "triangle",
+                Default::default(),
                 &*event_loop,
             )?;
         let window = event_loop.create_window(window::WindowAttributes::default()
@@ -133,7 +134,7 @@ fn main() -> Result<(), leimu::AnyError> {
                     ..Default::default()
                 },
                 initial_state: leimu::VertexPipelineState::default()
-                    .color_blend_equation(pipeline_state::ColorBlendEquation::new(
+                    .color_blend_equation(
                         &[leimu::ColorBlendEquation {
                             src_color_blend_factor: leimu::BlendFactor::SrcAlpha,
                             dst_color_blend_factor: leimu::BlendFactor::OneMinusSrcAlpha,
@@ -141,13 +142,15 @@ fn main() -> Result<(), leimu::AnyError> {
                             src_alpha_blend_factor: leimu::BlendFactor::One,
                             dst_alpha_blend_factor: leimu::BlendFactor::OneMinusSrcAlpha,
                             alpha_blend_op: leimu::BlendOp::Add,
-                        }]
-                    ), false)
-                    .color_blend_enable(pipeline_state::ColorBlendEnable::new(&[true]),
+                        }],
                         false
-                    ).color_write_mask(pipeline_state::ColorWriteMask::new(
-                        &[leimu::ColorComponents::RGBA]
-                    ), false),
+                    ).color_blend_enable(
+                        &[true],
+                        false,
+                    ).color_write_mask(
+                        &[leimu::ColorComponents::RGBA],
+                        false
+                    ),
                 min_sample_shading: None,
                 vertex_input_binding_stride_dynamic: false,
             },

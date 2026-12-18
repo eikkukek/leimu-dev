@@ -7,7 +7,10 @@ use leimu::{
 
 fn main() -> Result<(), leimu::Error> {
     env_logger::init();
-    let instance = leimu::Instance::new_standalone()?;
+    let instance = leimu::Instance::new_standalone(
+        "init",
+        Default::default(),
+    )?;
     let suitable_gpus = instance
         .find_suitable_gpus(leimu::DeviceAttributes {
             required_features: leimu::Features::from_iter([
