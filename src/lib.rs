@@ -76,7 +76,7 @@ pub use swapchain::*;
 pub use queries::*;
 pub use shader::*;
 pub use descriptor::*;
-pub use env::*;
+pub(crate) use env::*;
 
 pub use raw_window_handle;
 

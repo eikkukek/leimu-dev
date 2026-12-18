@@ -295,6 +295,8 @@ fn main() -> Result<(), leimu::AnyError> {
             .unwrap();
         let instance = leimu::Instance
             ::new_in_display(
+                "cube",
+                leimu::Version::default(),
                 &*event_loop,
             )?;
         let window = event_loop.create_window(window::WindowAttributes::default()

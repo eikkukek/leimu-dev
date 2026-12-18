@@ -1,3 +1,5 @@
+use std::ffi::CString;
+
 use core::{
     marker::PhantomData,
     ffi::CStr,
@@ -98,6 +100,8 @@ impl Instance {
   
     /// Creates a new instane with `display_handle`.
     pub fn new_in_display(
+        application_name: &str,
+        application_version: Version,
         display_handle: impl HasDisplayHandle,
     ) -> Result<Self, Error> {
         let library = unsafe {
@@ -113,9 +117,12 @@ impl Instance {
             &library,
             raw_display_handle,
         )?;
+        let application_name = CString
+            ::new(application_name)
+            .unwrap_or_default();
         let app_info = vk::ApplicationInfo::default()
-            .application_name(application_name().1)
-            .application_version(application_version().as_u32())
+            .application_name(&application_name)
+            .application_version(application_version.as_u32())
             .engine_name(engine_name().1)
             .engine_version(engine_version().as_u32())
             .api_version(vk::make_api_version(0, 1, 4, 0));
@@ -147,7 +154,10 @@ impl Instance {
     }
 
     /// Creates a new instance in standalone mode without a windowing system.
-    pub fn new_standalone() -> Result<Self, Error>
+    pub fn new_standalone(
+        application_name: &str,
+        application_version: Version,
+    ) -> Result<Self, Error>
     {
         let mut allocator = create_allocator();
         let library = unsafe {
@@ -156,9 +166,12 @@ impl Instance {
         let mut found_layers = vec32![];
         let enable_layers = get_layers(&library, &mut found_layers)?;
         let enable_extensions = vec32![];
+        let application_name = CString
+            ::new(application_name)
+            .unwrap_or_default();
         let app_info = vk::ApplicationInfo::default()
-            .application_name(application_name().1)
-            .application_version(application_version().as_u32())
+            .application_name(&application_name)
+            .application_version(application_version.as_u32())
             .engine_name(engine_name().1)
             .engine_version(engine_version().as_u32())
             .api_version(vk::make_api_version(0, 1, 4, 0));

@@ -4,7 +4,7 @@ use tuhka::vk;
 
 /// Represents a semver version with the addition of a `variant`.
 ///
-/// Follows the format of Vulkan versions.
+/// Follows the bit pattern of Vulkan versions.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Version(pub(crate) u32);
