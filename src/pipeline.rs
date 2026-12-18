@@ -103,8 +103,9 @@ macro_rules! make_state {
     (
         $(#[$state_meta:meta])*
         pub struct $name:ident<'a> {$(
-            $($field:ident: $state:ident$(<$field_lt:lifetime, $field_static_lt:lifetime>)?)?
+            $($field:ident: $state:ident)?
             $([$single_field:ident: $single_field_state:ident => $single_field_name:ident: $single_field_ty:ty])?
+            $(<$new_field:ident: $new_field_state:ident$(<$new_lt:lifetime, $new_static_lt:lifetime>)? => $new_field_name:ident: $new_field_ty:ty>)?
             ,
         )*}
 
@@ -118,13 +119,19 @@ macro_rules! make_state {
             #[doc = r"Specifies the `"]
             #[doc = stringify!($state)]
             #[doc = r"` state and whether this state is dynamic."]
-            pub $field: (pipeline_state::$state $(<$field_lt>)?, bool),
+            pub $field: (pipeline_state::$state, bool),
             )?
             $(
             #[doc = r"Specifies the `"]
             #[doc = stringify!($bool_state)]
             #[doc = r"` state and whether this state is dynamic."]
             pub $single_field: (pipeline_state::$single_field_state, bool),
+            )?
+            $(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($new_state)]
+            #[doc = r"` state and whether this state is dynamic."]
+            pub $new_field: (pipeline_state::$new_field_state $(<$new_lt>)?, bool),
             )?
         )*}
 
@@ -133,7 +140,7 @@ macro_rules! make_state {
             #[doc = r"Specifies the `"]
             #[doc = stringify!($state)]
             #[doc = r"` state."]
-            pub fn $field(mut self, state: pipeline_state::$state $(<$field_lt>)?, is_dynamic: bool) -> Self {
+            pub fn $field(mut self, state: pipeline_state::$state, is_dynamic: bool) -> Self {
                 self.$field = (state, is_dynamic);
                 self
             })?
@@ -145,6 +152,14 @@ macro_rules! make_state {
                 self.$single_field = (pipeline_state::$single_field_state { $single_field_name }, is_dynamic);
                 self
             })?
+            $(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($new_field_state)]
+            #[doc = r"` state."]
+            pub fn $new_field(mut self, $new_field_name: $new_field_ty, is_dynamic: bool) -> Self {
+                self.$new_field = (pipeline_state::$new_field_state::new($new_field_name), is_dynamic);
+                self
+            })?
         )*}
 
         $(#[$owned_meta])*
@@ -153,13 +168,19 @@ macro_rules! make_state {
             #[doc = r"Specifies the `"]
             #[doc = stringify!($state)]
             #[doc = r"` state."]           
-            pub $field: pipeline_state::$state $(<$field_static_lt>)?,
+            pub $field: pipeline_state::$state,
             )?
             $(
             #[doc = r"Specifies the `"]
             #[doc = stringify!($single_field_state)]
             #[doc = r"` state."]           
             pub $single_field: pipeline_state::$single_field_state,
+            )?
+            $(
+            #[doc = r"Specifies the `"]
+            #[doc = stringify!($new_field_state)]
+            #[doc = r"` state."]           
+            pub $new_field: pipeline_state::$new_field_state<'static>,
             )?
         )*}
 
@@ -174,10 +195,14 @@ macro_rules! make_state {
             ) -> Result<Self, mem::iter::FromIteratorInError> {
                 Ok(Self {$(
                     $(
-                    $field: initial.$field.0$(.into_static(alloc.clone())? as pipeline_state::$state<$field_static_lt>)?,
+                    $field: initial.$field.0,
                     )?
                     $(
                     $single_field: initial.$single_field.0,
+                    )?
+                    $(
+                    $new_field: initial.$new_field.0
+                    $(.into_static(alloc.clone())? as pipeline_state::$new_field_state<$new_static_lt>)?,
                     )?
                 )*})
             }

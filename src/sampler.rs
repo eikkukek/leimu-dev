@@ -1,3 +1,5 @@
+use core::hash::{Hash, self};
+
 use bytemuck::{ByteEq, ByteHash, NoUninit, Zeroable};
 use bitflags::bitflags;
 use tuhka::vk;
@@ -5,6 +7,11 @@ use tuhka::vk;
 use crate::*;
 
 use sync::Arc;
+
+__id!(
+    /// A unique [`Sampler`] identifier.
+    SamplerId
+);
 
 bitflags! {
     /// A bitmask specifying sampler attributes.
@@ -85,6 +92,7 @@ impl Default for SamplerAttributes<'_> {
 
 struct Inner {
     device: Device,
+    id: SamplerId,
     handle: vk::Sampler,
     attributes: attributes::SamplerAttributes<CompactStr>,
 }
@@ -232,23 +240,31 @@ impl Sampler {
         Ok(Self {
             inner: Inner {
                 device,
+                id: SamplerId::next(),
                 handle,
-                attributes: attributes.map_tag(|tag| tag.map(Into::into)),
+                attributes: attributes.map_tag(|&tag| tag.into()),
             }.arced(),
         })
     }
 
-    /// Retrieves the assigned tag of this sampler.
+    /// Returns a unique [`SamplerId`] identifier of this sampler.
+    #[inline]
+    pub fn id(&self) -> SamplerId {
+        self.inner.id
+    }
+
+    /// Returns the assigned tag of this sampler.
     #[inline]
     pub fn tag(&self) -> Option<&str> {
-        self.attributes().tag
+        self.inner.attributes.tag
             .as_deref()
     }
 
-    /// Retrieves the attributes used to create this sampler.
+    /// Returns the attributes used to create this sampler.
     #[inline]
-    pub fn attributes(&self) -> &attributes::SamplerAttributes<CompactStr> {
-        &self.inner.attributes
+    pub fn attributes(&self) -> attributes::SamplerAttributes<&str> {
+        self.inner.attributes
+            .map_tag(|t| t.as_str())
     }
 
     #[inline]
@@ -256,3 +272,21 @@ impl Sampler {
         self.inner.handle
     }
 }
+
+impl Hash for Sampler {
+
+    #[inline]
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        self.id().hash(state);
+    }
+}
+
+impl PartialEq for Sampler {
+
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.id().eq(&other.id())
+    }
+}
+
+impl Eq for Sampler {}

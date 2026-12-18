@@ -220,6 +220,8 @@ pub(super) mod prelude {
         },
         /// Specifies that an error parsing the SPIR-V occurred.
         ParseError(spirv::ParseError),
+        /// Specifies that a SPIR-V version is not supported by the device.
+        SpirvVersionNotSupported(Version),
         /// Indicates that a Vulkan error occurred.
         VulkanError(VulkanError),
     }
@@ -264,6 +266,9 @@ pub(super) mod prelude {
                 },
                 Self::ParseError(_) => {
                     write!(f, "failed to parse SPIR-V")
+                },
+                Self::SpirvVersionNotSupported(version) => {
+                    write!(f, "SPIR-V version `{version}` not supported")
                 },
                 Self::VulkanError(_) => write!(f, "a Vulkan error occurred"),
             }

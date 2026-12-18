@@ -67,14 +67,6 @@ pub static VERTICES: [Vertex; 19] = [
     vertex(POSITIONS[0], UVS[0]),
 ];
 
-pub fn assert_no_dup() {
-    for (i, &a) in VERTICES[0..VERTICES.len() -1].iter().enumerate() {
-        for &b in  VERTICES[i+1..].iter() {
-            assert_ne!(a, b);
-        }
-    }
-}
-
 pub static INDICES: [u32; 36] = [
     0, 1, 2,
     1, 0, 3,

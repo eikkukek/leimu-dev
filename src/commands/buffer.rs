@@ -22,6 +22,8 @@ struct ImageRangeStates {
 pub(super) struct ResourceStateCache {
     images: IndexMap<Image, ImageRangeStates>,
     buffers: IndexMap<Buffer, BufferState>,
+    pub samplers: HashSet<Sampler>,
+    pub image_views: HashSet<ImageView>,
 }
 
 impl ResourceStateCache {
@@ -73,13 +75,13 @@ impl ResourceStateCache {
         command_buffer: vk::CommandBuffer,
         additional_cap: u32,
         allocator: A,
-    ) -> Result<FixedVec32<(vk::Semaphore, u64), A>, AllocError> {
+    ) -> Result<FixedVec32<(vk::Semaphore, u64), A>, Error> {
         let mut signal_semaphores = FixedVec32::with_capacity_in(
             self.images.len() as u32
             + self.buffers.len() as u32
             + additional_cap,
             allocator,
-        ).map_err(|_| AllocError)?;
+        ).map_err(|_| Error::new(Some(AllocError), "allocation failed"))?;
         for (image, ranges) in &self.images {
             let mut scoped = unsafe {
                 image.scoped(poll_id, command_buffer)
@@ -89,7 +91,7 @@ impl ResourceStateCache {
                     scoped.bitor_state(
                         state,
                         range
-                    );
+                    )?;
                 }
             }
             if let Some(s) = scoped.signal_semaphore {
@@ -112,6 +114,8 @@ impl ResourceStateCache {
     unsafe fn reset(&mut self) {
         self.images.clear();
         self.buffers.clear();
+        self.samplers.clear();
+        self.image_views.clear();
     }
 }
 
@@ -389,7 +393,7 @@ impl CommandBuffer {
                 self.primary,
                 1 + self.binary_semaphore.is_some() as u32,
                 allocator,
-            ).describe_err("allocation with `allocator` failed")?;
+            )?;
             device.functions()
                 .cmd_execute_commands(
                     self.primary,

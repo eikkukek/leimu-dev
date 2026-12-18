@@ -303,6 +303,18 @@ impl Image
                 limits.max_mip_levels,
             ))?
         }
+        let max_extent = attributes.extent.width
+            .max(attributes.extent.height)
+            .max(attributes.extent.depth);
+        let allowed_mip = max_extent.bit_width();
+        if allowed_mip < attributes.mip_levels {
+            Err(err!(
+                "`mip_levels` is greater than the maximum allowed `{}` {} `{:?}`",
+                allowed_mip,
+                "based on the extent",
+                attributes.extent,
+            ))?
+        }
         if attributes.array_layers > limits.max_array_layers {
 
             Err(err!(

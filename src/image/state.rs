@@ -1,6 +1,6 @@
 use bytemuck::{ByteEq, NoUninit, Zeroable};
 
-use core::ops::{BitOr, BitOrAssign};
+use core::ops::BitOr;
 
 use super::*;
 
@@ -16,41 +16,30 @@ pub(crate) struct ImageState {
 }
 
 #[inline]
-fn bitor_layouts(
+fn check_layouts(
     lhs: vk::ImageLayout,
     rhs: vk::ImageLayout,
-) -> vk::ImageLayout {
-    if lhs == rhs { return lhs }
+) -> Option<vk::ImageLayout> {
+    if lhs == rhs { return Some(lhs) }
     if lhs == vk::ImageLayout::UNDEFINED 
     {
-        return rhs
+        return Some(rhs)
     }
-    if rhs == vk::ImageLayout::UNDEFINED {
-        panic!("invalid `rhs` layout `UNDEFIND`")
-    }
-    vk::ImageLayout::GENERAL
+    None
 }
 
 impl BitOr for ImageState {
 
-    type Output = Self;
+    type Output = Option<Self>;
 
     #[inline]
     fn bitor(self, rhs: Self) -> Self::Output {
-        Self {
+        Some(Self {
             stage: self.stage | rhs.stage,
             access: self.access | rhs.access,
-            layout: bitor_layouts(self.layout, rhs.layout),
+            layout: check_layouts(self.layout, rhs.layout)?,
             queue_family_index: rhs.queue_family_index,
-        }
-    }
-}
-
-impl BitOrAssign for ImageState {
-
-    #[inline]
-    fn bitor_assign(&mut self, rhs: Self) {
-        *self = *self | rhs;
+        })
     }
 }
 
@@ -153,7 +142,7 @@ impl ImageRangeState {
         &mut self,
         state: ImageState,
         range: vk::ImageSubresourceRange,
-    ) {
+    ) -> Result<(), Error> {
         let len = self.len();
         let slice = unsafe { NonNull::slice_from_raw_parts(
             self.states,
@@ -174,12 +163,16 @@ impl ImageRangeState {
                 for layer in range.base_array_layer..range.base_array_layer + range.layer_count {
                     let layer = layer as usize;
                     let index = aspect_idx * level_count * layer_count + level * layer_count + layer;
-                    *unsafe {
+                    let cur = unsafe {
                         slice.get_unchecked_mut(index)
-                    } |= state;
+                    };
+                    *cur = (*cur | state).ok_or_else(|| err!(
+                        "invalid concurrent image usage detected",
+                    ))?;
                 }
             }
         }
+        Ok(())
     }
 
     unsafe fn produce_barriers(
@@ -269,10 +262,10 @@ impl<'a> ImageScoped<'a> {
         &mut self,
         state: ImageState,
         range: vk::ImageSubresourceRange,
-    ) {
+    ) -> Result<(), Error> {
         unsafe {
             self.lock.scoped_state
-                .bitor_state(state, range);
+                .bitor_state(state, range)
         }
     }
 }

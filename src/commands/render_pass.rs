@@ -61,6 +61,22 @@ impl Default for RenderArea {
     }
 }
 
+impl RenderArea {
+
+    /// Creates `Self` from [`ImageExtent`].
+    ///
+    /// Sets offset to zero and `width` and `height` accroding to the extent.
+    #[inline]
+    pub fn from_extent(extent: ImageExtent) -> Self {
+        Self {
+            offset_x: 0,
+            offset_y: 0,
+            width: extent.width,
+            height: extent.height,
+        }
+    }
+}
+
 /// Specifies to how many or which layers to render to in a [render pass].
 ///
 /// The default value is [`Count`][Self::Count] with the value set to `1`.
@@ -215,10 +231,10 @@ impl<'view> ColorAttachment<'view> {
     /// [`COLOR_ATTACHMENT`]: ImageUsages::COLOR_ATTACHMENT
     pub fn new(
         image_view: &'view dyn HasImageView,
-        resolve_attachment: Option<ResolveAttachment<'view>>,
+        resolve_attachment: impl Into<Option<ResolveAttachment<'view>>>,
         load_op: AttachmentLoadOp,
         store_op: AttachmentStoreOp,
-        clear_value: Option<ClearColorValue>,
+        clear_value: impl Into<Option<ClearColorValue>>,
     ) -> Result<Self, Error> {
         if !image_view
             .image()
@@ -229,7 +245,13 @@ impl<'view> ColorAttachment<'view> {
                 "the `Image` of `image_view` was not created with the `COLOR_ATTACHMENT` usage",
             ))?
         }
-        if let Some(attachment) = &resolve_attachment  
+        if image_view.subresource_range().level_count != 1 {
+            Err(err!(
+                "`image_view` has more than one mip level specified"
+            ))?
+        }
+        let resolve_attachment = resolve_attachment.into();
+        if let Some(attachment) = &resolve_attachment
         {
             if image_view.image().samples() == SampleCountBit::X1 {
                 Err(err!(
@@ -248,14 +270,19 @@ impl<'view> ColorAttachment<'view> {
             }
             if attachment.image_view.format() != image_view.format() {
                 Err(err!(
-                    "`image_view` and the `image_view of `resolve_attachment` have different formats",
+                    "`image_view` and the `image_view` of `resolve_attachment` have different formats",
+                ))?
+            }
+            if attachment.image_view.subresource_range().level_count != 1 {
+                Err(err!(
+                    "the `image_view` of `resolve_attachment` has more than one mip level specified"
                 ))?
             }
         }
         let mut vk_clear_value = vk::ClearColorValue {
             float32: [0.0; 4]
         };
-        if let Some(clear_value) =  clear_value {
+        if let Some(clear_value) = clear_value.into() {
             let numeric_format = image_view.format().numeric_format_color().unwrap();
             if numeric_format.is_floating_point() {
                 if let ClearColorValue::F32(value) = clear_value {
@@ -335,7 +362,10 @@ impl<'view> ColorAttachment<'view> {
             },
             ..Default::default()
         };
-        let ImageExtent { mut width, mut height, .. } = self.image_view.image().extent();
+        let ImageExtent { mut width, mut height, .. } = self.image_view
+            .image()
+            .extent()
+            .lod(self.image_view.subresource_range().base_mip_level);
         let mut layer_count = self.image_view.subresource_range().layer_count;
         if let Some(ResolveAttachment { image_view, resolve_mode }) = &self.resolve_attachment {
             unsafe {
@@ -355,7 +385,9 @@ impl<'view> ColorAttachment<'view> {
             attachment.resolve_mode = (*resolve_mode).into();
             attachment.resolve_image_view = image_view.get_view().handle();
             attachment.resolve_image_layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
-            let extent = image_view.image().extent();
+            let extent = image_view
+                .image().extent()
+                .lod(image_view.subresource_range().base_mip_level);
             width = width.min(extent.width);
             height = height.min(extent.height);
             layer_count = layer_count.min(image_view.subresource_range().layer_count);
@@ -412,7 +444,7 @@ pub struct DepthStencilAttachment<'veiw> {
     clear_value: vk::ClearDepthStencilValue,
 }
 
-impl<'veiw> DepthStencilAttachment<'veiw> {
+impl<'view> DepthStencilAttachment<'view> {
     
     /// Creates an attachment with neither depth or stencil attachments.
     ///
@@ -448,18 +480,25 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
     /// [`DEPTH_STENCIL_ATTACHMENT`]: ImageUsages::DEPTH_STENCIL_ATTACHMENT
     /// [depth aspect]: ImageAspects::DEPTH
     pub fn depth(
-        image_view: &'veiw dyn HasImageView,
-        resolve_attachment: Option<ResolveAttachment<'veiw>>,
+        image_view: &'view dyn HasImageView,
+        resolve_attachment: impl Into<Option<ResolveAttachment<'view>>>,
         load_op: AttachmentLoadOp,
         store_op: AttachmentStoreOp,
-        clear_value: Option<ClearDepthStencilValue>,
+        clear_value: impl Into<Option<ClearDepthStencilValue>>,
     ) -> Result<Self, Error> {
+        let resolve_attachment = resolve_attachment.into();
+        let clear_value = clear_value.into();
         if !image_view.image()
             .usage()
             .contains(ImageUsages::DEPTH_STENCIL_ATTACHMENT)
         {
             Err(err!(
                 "the `Image` of `image_view` was not created with the `DEPTH_STENCIL_ATTACHMENT` usage",
+            ))?
+        }
+        if image_view.subresource_range().level_count != 1 {
+            Err(err!(
+                "`image_view` has more than one mip level specified"
             ))?
         }
         if !image_view.aspects().contains(ImageAspects::DEPTH) {
@@ -477,6 +516,11 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
             if image_view.image().samples() == SampleCountBit::X1 {
                 Err(err!(
                     "`resolve_attachment` is `Some`, but the `Image` of `image_view` has a sample count of `X1`",
+                ))?
+            }
+            if attachment.image_view.subresource_range().level_count != 1 {
+                Err(err!(
+                    "the `image_view` of `resolve_attachment` has more than one mip level specified"
                 ))?
             }
             if !attachment
@@ -557,18 +601,25 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
     /// [`DEPTH_STENCIL_ATTACHMENT`]: ImageUsages::DEPTH_STENCIL_ATTACHMENT
     #[inline]
     pub fn stencil(
-        image_view: &'veiw dyn HasImageView,
-        resolve_attachment: Option<ResolveAttachment<'veiw>>,
+        image_view: &'view dyn HasImageView,
+        resolve_attachment: impl Into<Option<ResolveAttachment<'view>>>,
         load_op: AttachmentLoadOp,
         store_op: AttachmentStoreOp,
-        clear_value: Option<ClearDepthStencilValue>,
+        clear_value: impl Into<Option<ClearDepthStencilValue>>,
     ) -> Result<Self, Error> {
+        let resolve_attachment = resolve_attachment.into();
+        let clear_value = clear_value.into();
         if !image_view.image()
             .usage()
             .contains(ImageUsages::DEPTH_STENCIL_ATTACHMENT)
         {
             Err(err!(
                 "the `Image` of `image_view` was not created with the `DEPTH_STENCIL_ATTACHMENT` usage",
+            ))?
+        }
+        if image_view.subresource_range().level_count != 1 {
+            Err(err!(
+                "`image_view` has more than one mip level specified"
             ))?
         }
         if !image_view.aspects().contains(ImageAspects::STENCIL) {
@@ -601,6 +652,11 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
             if attachment.image_view.format() != image_view.format() {
                 Err(err!(
                     "`image_view` and the `image_view of `resolve_attachment` have different formats",
+                ))?
+            }
+            if attachment.image_view.subresource_range().level_count != 1 {
+                Err(err!(
+                    "the `image_view` of `resolve_attachment` has more than one mip level specified"
                 ))?
             }
             let supported_modes = image_view
@@ -672,18 +728,25 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
     /// [stencil aspect]: ImageAspects::STENCIL
     /// [`DEPTH_STENCIL_ATTACHMENT`]: ImageUsages::DEPTH_STENCIL_ATTACHMENT
     pub fn depth_stencil(
-        image_view: &'veiw dyn HasImageView,
-        resolve_attachment: Option<(&'veiw dyn HasImageView, ResolveMode, ResolveMode)>,
+        image_view: &'view dyn HasImageView,
+        resolve_attachment: impl Into<Option<(&'view dyn HasImageView, ResolveMode, ResolveMode)>>,
         load_op: AttachmentLoadOp,
         store_op: AttachmentStoreOp,
-        clear_value: Option<ClearDepthStencilValue>,
+        clear_value: impl Into<Option<ClearDepthStencilValue>>,
     ) -> Result<Self, Error> {
+        let resolve_attachment = resolve_attachment.into();
+        let clear_value = clear_value.into();
         if !image_view.image()
             .usage()
             .contains(ImageUsages::DEPTH_STENCIL_ATTACHMENT)
         {
             Err(err!(
                 "the `Image` of `image_view` was not created with the `DEPTH_STENCIL_ATTACHMENT` usage",
+            ))?
+        }
+        if image_view.subresource_range().level_count != 1 {
+            Err(err!(
+                "`image_view` has more than one mip level specified"
             ))?
         }
         let aspects = image_view.aspects();
@@ -718,6 +781,11 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
             if resolve_view.format() != format {
                 Err(err!(
                     "`resolve_attachment.0` and `image_view` have different formats",
+                ))?
+            }
+            if resolve_view.subresource_range().level_count != 1 {
+                Err(err!(
+                    "the `image_view` of `resolve_attachment` has more than one mip level specified"
                 ))?
             }
             let limits = image_view
@@ -819,7 +887,10 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                     clear_value: vk::ClearValue { depth_stencil: self.clear_value },
                     ..Default::default()
                 };
-                let ImageExtent { mut width, mut height, .. } = image_view.image().extent();
+                let ImageExtent { mut width, mut height, .. } = image_view
+                    .image()
+                    .extent()
+                    .lod(image_view.subresource_range().base_mip_level);
                 let mut layer_count = image_view.subresource_range().layer_count;
                 if let Some(ResolveAttachment { image_view, resolve_mode }) = resolve_attachment {
                     attachment.resolve_mode = (*resolve_mode).into();
@@ -839,7 +910,9 @@ impl<'veiw> DepthStencilAttachment<'veiw> {
                         );
                     }
                     attachment.resolve_image_layout = layout;
-                    let extent = image_view.image().extent();
+                    let extent = image_view
+                        .image().extent()
+                        .lod(image_view.subresource_range().base_mip_level);
                     width = width.min(extent.width);
                     height = height.min(extent.height);
                     layer_count = layer_count.min(image_view.subresource_range().layer_count);

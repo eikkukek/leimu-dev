@@ -1,5 +1,10 @@
 use super::*;
 
+__id!(
+    /// A unique [`ImageView`] identifier.
+    ImageViewId
+);
+
 /// A lifetimed image-view handle.
 #[repr(transparent)]
 pub struct ImageViewHandle<'a> {
@@ -97,6 +102,7 @@ impl ImageViewAttributes<'_> {
 struct Inner
 {
     image: Image,
+    id: ImageViewId,
     handle: vk::ImageView,
     format: Format,
     true_range: vk::ImageSubresourceRange,
@@ -448,6 +454,7 @@ impl ImageView
         unsafe {
             inner.write(Inner {
                 image,
+                id: ImageViewId::next(),
                 handle,
                 format: view_format,
                 dimensions: view_dim,
@@ -468,7 +475,15 @@ impl ImageView
         }
     }
 
-    /// Gets the tag assigned to this image view.
+    /// Returns the unique [`ImageViewId`] assigned to this view.
+    #[inline]
+    pub fn id(&self) -> ImageViewId {
+        unsafe {
+            self.inner().id
+        }
+    }
+
+    /// Returns the tag assigned to this image view.
     #[inline]
     pub fn tag(&self) -> Option<&str> {
         let tag_ptr = self.tag.0?;
@@ -585,3 +600,21 @@ impl HasImageView for ImageView {
         ImageViewHandle::from_ref(self)
     }
 }
+
+impl Hash for ImageView {
+
+    #[inline]
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        self.id().hash(state);
+    }
+}
+
+impl PartialEq for ImageView {
+
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.id().eq(&other.id())
+    }
+}
+
+impl Eq for ImageView {}

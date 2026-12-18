@@ -15,6 +15,7 @@ use leimu::{
     mem::arena::Arena,
     include_spirv,
     pipeline_state,
+    iter::IteratorExt,
 };
 
 use cwinit::{run_app, Event, winit::{self, event::WindowEvent}};
@@ -49,9 +50,10 @@ fn array_from_fn_result<T, const N: usize, E>(
     Ok(array::from_fn(|i| unsafe { uninit[i].assume_init_read() }))
 }
 
-fn main() -> Result<(), leimu::AnyError> {
-    cube::assert_no_dup();
-    env_logger::init();
+fn create_ferris_image(
+    device: &leimu::Device,
+    command_pool: &leimu::CommandPool,
+) -> Result<leimu::ImageView, leimu::AnyError> {
     let mut ferris = image::load(
         Cursor::new(include_bytes!("../ferris.png")),
         image::ImageFormat::Png,
@@ -60,6 +62,233 @@ fn main() -> Result<(), leimu::AnyError> {
     let ferris_width = ferris.width();
     let ferris_height = ferris.height();
     let ferris = ferris.to_rgba8().into_raw();
+    let limits = device.query_image_creation_limits(
+        leimu::Format::R8g8b8a8_Srgb,
+        leimu::ImageDim::Dim2,
+        leimu::ImageUsages::TRANSFER_DST
+        | leimu::ImageUsages::SAMPLED
+        | leimu::ImageUsages::COLOR_ATTACHMENT,
+        None,
+        Default::default(),
+        &[]
+    )?;
+    let mip_levels = limits.max_mip_levels
+        .min(
+            ferris_width.max(
+                ferris_height
+            ).bit_width()
+        );
+    let ferris_image = device.create_image(
+        leimu::ImageAttributes {
+            format: leimu::Format::R8g8b8a8_Srgb,
+            dimensions: leimu::ImageDim::Dim2,
+            usage: leimu::ImageUsages::TRANSFER_DST
+                | leimu::ImageUsages::SAMPLED
+                | leimu::ImageUsages::COLOR_ATTACHMENT,
+            extent: leimu::ImageExtent::default()
+                .width(ferris_width)
+                .height(ferris_height),
+            memory_type: leimu::MemoryType::DeviceLocal,
+            mip_levels,
+            ..Default::default()
+        },
+        None
+    )?;
+    let ferris_staging = device.create_buffer(
+        leimu::BufferAttributes {
+            tag: None,
+            size: size_of_val(ferris.as_slice()) as leimu::DeviceSize,
+            usage: leimu::BufferUsages::TRANSFER_SRC,
+            memory_type: leimu::MemoryType::HostVisiblePreferNonDeviceLocal,
+        },
+        None
+    )?;
+    ferris_staging.map(
+        leimu::MapMode::WriteOnly,
+        duration_secs_f32(0.0),
+        |mut map| {
+            let mut map = map.write_only_slice(..)?;
+            map.copy_from_slice(&ferris);
+            Ok(())
+        }
+    )?;
+    let mut staging = command_pool
+        .allocate_command_buffer()?;
+    let mut recorder = staging.record(duration_secs_f32(0.0))?;
+    recorder.copy_buffer_to_image(
+        leimu::BufferTexelCopy {
+            buffer: &ferris_staging,
+            region: Default::default(),
+        },
+        leimu::ImageTexelCopy {
+            image: &ferris_image,
+            subresource: leimu::ImageSubresourceLayers {
+                aspects: leimu::ImageAspects::COLOR,
+                ..Default::default()
+            },
+            offset: Default::default(),
+        },
+        leimu::ImageExtent::default()
+                .width(ferris_width)
+                .height(ferris_height)
+    )?;
+    recorder.finish();
+    let pipeline_layout = device.create_pipeline_layout(
+        leimu::PipelineLayoutAttributes {
+            tag: None,
+            ty: leimu::PipelineLayoutType::vertex(
+                &device.create_shader_module(
+                    leimu::ShaderModuleAttributes {
+                        tag: None,
+                        spirv: include_spirv!("glsl/blit/vert.spv"),
+                    },
+                    None
+                )?.create_stage(leimu::ShaderStageAttributes::from_entry_point(
+                    leimu::EntryPoint::vertex("main"),
+                ))?,
+                &device.create_shader_module(
+                    leimu::ShaderModuleAttributes {
+                        tag: None,
+                        spirv: include_spirv!("glsl/blit/frag.spv"),
+                    },
+                    None
+                )?.create_stage(leimu::ShaderStageAttributes::from_entry_point(
+                    leimu::EntryPoint::fragment("main"),
+                ))?,
+            )?,
+            set_attributes: &[leimu::DescriptorSetLayoutAttributes {
+                set: 0,
+                push_descriptor: true,
+                ..Default::default()
+            }],
+            binding_attributes: &[],
+        },
+        None
+    )?;
+    let pipeline = device.create_vertex_pipeline(
+        leimu::VertexPipelineAttributes {
+            render_formats: leimu::PipelineAttachmentFormats {
+                color: &[leimu::Format::R8g8b8a8_Srgb],
+                ..Default::default()
+            },
+            initial_state: leimu::VertexPipelineState::default()
+                .color_blend_enable(
+                    &[false],
+                    false
+                ).color_blend_equation(
+                    &[Default::default()],
+                    false
+                ).color_write_mask(
+                    &[Default::default()],
+                    false
+                ),
+            ..Default::default()
+        },
+        &pipeline_layout,
+        None,
+        None,
+    )?;
+    let mut blit_cbs
+        = Vec::with_capacity(mip_levels as usize - 1);
+    (0..mip_levels - 1)
+        .map(|_| {
+            command_pool.allocate_command_buffer()
+        }).try_for_each(
+            |_| {
+                blit_cbs.push(command_pool.allocate_command_buffer()?);
+                Result::<_, leimu::AnyError>::Ok(())
+            }
+        )?;
+    let sampler = device.create_sampler(
+        leimu::attributes::SamplerAttributes {
+            min_filter: leimu::SamplerFilter::Linear,
+            mag_filter: leimu::SamplerFilter::Linear,
+            ..Default::default()
+        }
+    )?;
+    let mut previous_view = ferris_image
+        .create_view(
+            leimu::ImageViewAttributes {
+                range: leimu::ImageSubresourceRange {
+                    aspects: leimu::ImageAspects::COLOR,
+                    base_mip_level: 0,
+                    level_count: 1.try_into().ok(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            None
+        )?;
+    for (mut level, cb) in blit_cbs
+        .iter_mut()
+        .enumerate_u32()
+    {
+        level += 1;
+        let view = ferris_image
+            .create_view(
+                leimu::ImageViewAttributes {
+                    range: leimu::ImageSubresourceRange {
+                        aspects: leimu::ImageAspects::COLOR,
+                        base_mip_level: level,
+                        level_count: 1.try_into().ok(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                None
+            )?;
+        let mut recorder = cb.record(duration_secs_f32(0.0))?;
+        let extent = ferris_image
+            .extent()
+            .lod(level);
+        let mut pass = recorder.render_pass(
+            leimu::RenderPassAttributes {
+                tag: None,
+                render_area: leimu::RenderArea::from_extent(extent),
+                layers: Default::default(),
+                color_attachments: &[leimu::ColorAttachment::new(
+                    &view,
+                    None,
+                    leimu::AttachmentLoadOp::Clear,
+                    leimu::AttachmentStoreOp::Store,
+                    leimu::ClearColorValue::F32(Default::default()),
+                )?],
+                depth_stencil_attachment: Default::default(),
+            },
+            None,
+        )?;
+        pass.bind_vertex_pipeline(&pipeline)?;
+        pass.pipeline_commands()
+            .push_descriptor_binding(
+                0, 0,
+                leimu::BindingResources::ImageSampler(&[leimu::ImageSamplerBinding {
+                    image_view: &previous_view,
+                    sampler: &sampler,
+                }])
+            )?;
+        pass.bind_vertex_buffers(&[])?;
+        pass.draw(6, 1, 0, 0)?;
+        pass.finish();
+        previous_view = view;
+    }
+    device.poll([&mut staging]
+        .into_iter()
+        .chain(blit_cbs.iter_mut())
+    )?;
+    Ok(ferris_image.create_view(
+        leimu::attributes::ImageViewAttributes {
+            range: leimu::ImageSubresourceRange {
+                aspects: leimu::ImageAspects::COLOR,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        None,
+    )?)
+}
+
+fn main() -> Result<(), leimu::AnyError> {
+    env_logger::init();
     if let Some(res) = run_app::<_, leimu::AnyError>(async move |mut event_loop| {
         let tmp_alloc = Arena
             ::with_fallback(1 << 16)
@@ -79,6 +308,7 @@ fn main() -> Result<(), leimu::AnyError> {
             .find_suitable_gpus(leimu::DeviceAttributes {
                 required_features: leimu::Features::from_iter([
                     leimu::vk_10::sampler_anisotropy::require(),
+                    leimu::vk_14::push_descriptor::require(),
                     leimu::vk_khr::swapchain::require(),
                 ]),
             })?;
@@ -100,7 +330,7 @@ fn main() -> Result<(), leimu::AnyError> {
         let vertex_stage = device.create_shader_module(
             leimu::ShaderModuleAttributes {
                 tag: None,
-                spirv: include_spirv!("../vert.spv"),
+                spirv: include_spirv!("glsl/object/vert.spv"),
             },
             None
         )?.create_stage(leimu::ShaderStageAttributes
@@ -118,7 +348,7 @@ fn main() -> Result<(), leimu::AnyError> {
                     Some(&device.create_shader_module(
                         leimu::ShaderModuleAttributes {
                             tag: None,
-                            spirv: include_spirv!("../frag.spv")
+                            spirv: include_spirv!("glsl/object/frag.spv")
                         },
                         None
                     )?.create_stage(leimu::ShaderStageAttributes
@@ -158,7 +388,7 @@ fn main() -> Result<(), leimu::AnyError> {
                         ..Default::default()
                     },
                     initial_state: leimu::VertexPipelineState::default()
-                        .color_blend_equation(pipeline_state::ColorBlendEquation::new(
+                        .color_blend_equation(
                             &[leimu::ColorBlendEquation {
                                 src_color_blend_factor: leimu::BlendFactor::SrcAlpha,
                                 dst_color_blend_factor: leimu::BlendFactor::OneMinusSrcAlpha,
@@ -166,14 +396,15 @@ fn main() -> Result<(), leimu::AnyError> {
                                 src_alpha_blend_factor: leimu::BlendFactor::One,
                                 dst_alpha_blend_factor: leimu::BlendFactor::OneMinusSrcAlpha,
                                 alpha_blend_op: leimu::BlendOp::Add,
-                            }]
-                        ), false)
-                        .color_blend_enable(pipeline_state::ColorBlendEnable::new(&[true]),
+                            }],
                             false
-                        ).color_write_mask(pipeline_state::ColorWriteMask::new(
-                            &[leimu::ColorComponents::RGBA]
-                        ), false)
-                        .vertex_input(
+                        ).color_blend_enable(
+                            &[true],
+                            false
+                        ).color_write_mask(
+                            &[leimu::ColorComponents::RGBA],
+                            false
+                        ).vertex_input(
                             pipeline_state::VertexInput {
                                 bindings: leimu::sorted![leimu::VertexInputBindingDescription {
                                     stride: size_of::<mesh::Vertex>() as u32,
@@ -251,58 +482,7 @@ fn main() -> Result<(), leimu::AnyError> {
         )?;
         let mut command_buffer = command_pool
             .allocate_command_buffer()?
-            .with_tag("render pass command buffer");
-        let ferris_image = device.create_image(
-            leimu::ImageAttributes {
-                format: leimu::Format::R8g8b8a8_Srgb,
-                usage: leimu::ImageUsages::TRANSFER_DST
-                    | leimu::ImageUsages::SAMPLED,
-                dimensions: leimu::ImageDim::Dim2,
-                extent: leimu::ImageExtent::default()
-                    .width(ferris_width)
-                    .height(ferris_height),
-                memory_type: leimu::MemoryType::DeviceLocal,
-                ..Default::default()
-            },
-            None
-        )?;
-        let ferris_staging = device.create_buffer(
-            leimu::BufferAttributes {
-                tag: None,
-                size: size_of_val(ferris.as_slice()) as leimu::DeviceSize,
-                usage: leimu::BufferUsages::TRANSFER_SRC,
-                memory_type: leimu::MemoryType::HostVisiblePreferNonDeviceLocal,
-            },
-            None
-        )?;
-        ferris_staging.map(
-            leimu::MapMode::WriteOnly,
-            duration_secs_f32(0.0),
-            |mut map| {
-                let mut map = map.write_only_slice(..)?;
-                map.copy_from_slice(&ferris);
-                Ok(())
-            }
-        )?;
-        let mut staging_cb = command_pool
-            .allocate_command_buffer()?;
-        let mut recorder = staging_cb.record(duration_secs_f32(0.0))?;
-        recorder.copy_buffer_to_image(
-            &ferris_staging,
-            &ferris_image,
-            &[leimu::BufferImageCopy {
-                image_extent: leimu::ImageExtent::default()
-                    .width(ferris_width)
-                    .height(ferris_height),
-                image_subresource: leimu::ImageSubresourceLayers {
-                    aspects: leimu::ImageAspects::COLOR,
-                    ..Default::default()
-                },
-                ..Default::default()
-            }]
-        )?;
-        recorder.finish();
-        device.poll([&mut staging_cb])?;
+            .with_tag("render pass command buffer"); 
         let descriptor_pool = device.create_descriptor_pool(
             leimu::DescriptorPoolAttributes {
                 tag: None,
@@ -326,10 +506,7 @@ fn main() -> Result<(), leimu::AnyError> {
             max_lod: 32.0,
             ..Default::default()
         })?;
-        let ferris_view = ferris_image.create_view(
-            leimu::ImageViewAttributes::default(),
-            None
-        )?;
+        let ferris_view = create_ferris_image(&device, &command_pool)?;
         let ferris_descriptor = descriptor_pool.create_descriptor_set(
             leimu::DescriptorSetAttributes {
                 tag: None,

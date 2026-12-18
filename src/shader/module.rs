@@ -111,8 +111,15 @@ impl ShaderModule {
         validator
             .validate(attributes.spirv, Some(opts))?;
         let mut module = leimu_spirv::Module
-            ::new(attributes.spirv)
-            .expect("failed to create `leimu_spirv::Module`");
+            ::new(attributes.spirv)?;
+        let [_, major, minor, _] = module.version().to_be_bytes();
+        let spirv_version = Version::new(0, major as u32, minor as u32, 0);
+        if (device.gpu_info().api_version < VULKAN_API_VERSION_1_3
+            && spirv_version > Version::new(0, 1, 5, 0))
+            || spirv_version > Version::new(0, 1, 6, 0)
+        {
+            Err(ShaderValidationError::SpirvVersionNotSupported(spirv_version))?
+        }
         let mut capabilities: SmallVec<[op::Capability; 7]> = SmallVec::new();
         let mut atomic_inst_ptr_types = SmallVec::new();
         let mut non_uniform_rotate = SmallVec::<[_; 13]>::new();

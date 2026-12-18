@@ -1913,16 +1913,11 @@ pub mod pipeline_state {
     /// Specifies whether to enable color blending for each color attachment.
     #[derive(Default, Clone)]
     pub struct ColorBlendEnable<'a> {
-        /// Whether to enable color blending per color attachment.
-        ///
-        /// # Valid usage
-        /// - The number of elements in this slice **must** be equal to the number of color
-        ///   attachments in the pipeline 
-        pub enables: CowIn<'a, [bool], AnyAllocator>,
+        pub(crate) enables: CowIn<'a, [bool], AnyAllocator>,
     }
     impl<'a> ColorBlendEnable<'a> {
-        /// Creates this state.
-        /// 
+        /// Creates the state.
+        ///
         /// # Valid usage
         /// - The number of elements in the slice **must** be equal to the number of color
         ///   attachments in the pipeline 
@@ -1991,15 +1986,10 @@ pub mod pipeline_state {
     /// Specifies attachment color blend equations for a pipeline.
     #[derive(Default, Clone)]
     pub struct ColorBlendEquation<'a> {
-        /// The equations per color attachment.
-        ///
-        /// # Valid usage
-        /// - The number of elements in this slice **must** be equal to the number of color
-        ///   attachments in the pipeline 
-        pub equations: CowIn<'a, [crate::ColorBlendEquation], AnyAllocator>
+        pub(crate) equations: CowIn<'a, [crate::ColorBlendEquation], AnyAllocator>
     }
     impl<'a> ColorBlendEquation<'a> {
-        /// Creates this state.
+        /// Creates the state.
         /// 
         /// # Valid usage
         /// - The number of elements in the slice **must** be equal to the number of color
@@ -2079,20 +2069,15 @@ pub mod pipeline_state {
     }
     /// Specifies which color components are enabled for writing per attachment.
     #[derive(Default, Clone)]
-    pub struct ColorWriteMask<'a> {
-        /// The [`ColorComponents`] of each attachment
-        ///
-        /// # Valid usage
-        /// - The number of elements in this slice **must** be equal to the number of color
-        ///   attachments in the pipeline 
-        pub components: CowIn<'a, [ColorComponents], AnyAllocator>,
+    pub struct ColorWriteMask<'a> { 
+        pub(crate) components: CowIn<'a, [ColorComponents], AnyAllocator>,
     }
     impl<'a> ColorWriteMask<'a> {
-        /// Creates this state.
-        /// 
+        /// Creates the state.
+        ///
         /// # Valid usage
         /// - The number of elements in the slice **must** be equal to the number of color
-        ///   attachments in the pipeline.
+        ///   attachments in the pipeline 
         #[inline]
         pub fn new(components: &'a [ColorComponents]) -> Self {
             Self { components: CowIn::Borrowed(components) }

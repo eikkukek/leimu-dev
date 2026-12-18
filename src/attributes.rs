@@ -92,9 +92,14 @@ impl<T> SamplerAttributes<T> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> SamplerAttributes<U> {
+    pub fn map_tag<'a, U>(
+        &'a self,
+        f: impl FnOnce(&'a T) -> U,
+    ) -> SamplerAttributes<U>
+        where U: 'a
+    {
         SamplerAttributes {
-            tag: f(self.tag),
+            tag: self.tag.as_ref().map(f),
             flags: self.flags,
             mag_filter: self.mag_filter,
             min_filter: self.min_filter,

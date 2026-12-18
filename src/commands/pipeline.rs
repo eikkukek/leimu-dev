@@ -167,6 +167,23 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
                                 None?
                             }
                         }
+                        if binding.ty == DescriptorType::UniformBuffer {
+                            if !b.buffer
+                                .usage()
+                                .contains(BufferUsages::UNIFORM_BUFFER)
+                            {
+                                err = Some(err!(
+                                    "buffer at index `{i}` cannot be used as a uniform buffer",
+                                ));
+                            }
+                        } else if !b.buffer
+                            .usage()
+                            .contains(BufferUsages::STORAGE_BUFFER)
+                        {
+                            err = Some(err!(
+                                "buffer at index `{i}` cannot be used as a storage buffer",
+                            ));
+                        }
                         cache.insert_buffer(b.buffer.clone(), BufferState {
                             queue_family_index,
                             stage,
@@ -198,7 +215,258 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
                         );
                 }
             },
-            _ => todo!(),
+            BindingResources::Image(imgs) => {
+                if !matches!(
+                    binding.ty,
+                    DescriptorType::StorageImage
+                    | DescriptorType::SampledImage
+                ) {
+                    Err(err!(
+                        "`BindingResources::Image` provided, but descriptor type is not {}",
+                        "`StorageImage` or `SampledImage`",
+                    ))?
+                }
+                let count = __variant_some!(ShaderResourceCount::Static = binding.count)
+                    .unwrap();
+                if imgs.len() != count as usize
+                {
+                    Err(err!(
+                        "pipeline binding count `{count}` is not the same as `BindingResource::Image` count",
+                    ))?
+                }
+                let mut err = None;
+                let mut image_infos = FixedVec32::with_capacity_in(
+                    imgs.len() as u32,
+                    alloc,
+                ).unwrap();
+                let queue_family_index = self.commands
+                    .command_buffer().pool()
+                    .queue().family_index();
+                let mut cache = self.commands.command_buffer_mut()
+                    .state_cache.take().unwrap();
+                let stage = binding.execution_model.into();
+                let access = vk::AccessFlags2::SHADER_READ
+                    | vk::AccessFlags2::SHADER_WRITE;
+                image_infos.extend(imgs
+                    .iter()
+                    .enumerate()
+                    .map_while(|(i, img)| {
+                        let layout =
+                        if binding.ty == DescriptorType::StorageImage {
+                            if !img
+                                .image()
+                                .usage()
+                                .contains(ImageUsages::STORAGE)
+                            {
+                                err = Some(err!(
+                                    "image at index `{i}` cannot be used as a storage image",
+                                ));
+                                None?
+                            }
+                            vk::ImageLayout::GENERAL
+                        } else {
+                            if !img
+                                .image()
+                                .usage()
+                                .contains(ImageUsages::SAMPLED)
+                            {
+                                err = Some(err!(
+                                    "image at index `{i}` cannot be used as a sampled image",
+                                ));
+                                None?
+                            }
+                            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+                        };
+                        unsafe {
+                            cache.insert_image(
+                                img.image().clone(),
+                                ImageState {
+                                    stage,
+                                    access,
+                                    queue_family_index,
+                                    layout,
+                                },
+                                img.subresource_range(),
+                                &self.commands.command_buffer().tmp_alloc,
+                            );
+                        }
+                        cache.image_views
+                            .insert((*img).clone());
+                        Some(vk::DescriptorImageInfo {
+                            sampler: vk::Sampler::null(),
+                            image_view: img.handle(),
+                            image_layout: layout,
+                        })
+                    }));
+                self.commands.command_buffer_mut()
+                    .state_cache = Some(cache);
+                if let Some(err) = err {
+                    Err(err)?
+                }
+                let write = vk::WriteDescriptorSet::default()
+                    .dst_binding(binding.binding)
+                    .dst_array_element(0)
+                    .descriptor_type(binding.ty.into())
+                    .image_info(&image_infos);
+                let device = self.commands.command_buffer().device();
+                unsafe {
+                    device.functions()
+                        .cmd_push_descriptor_set(
+                            self.commands.command_buffer().handle(),
+                            self.commands.bind_point(),
+                            layout.handle(),
+                            binding.set,
+                            &[write],
+                        );
+                }
+            },
+            BindingResources::Sampler(samplers) => {
+                if !matches!(
+                    binding.ty,
+                    DescriptorType::Sampler
+                ) {
+                    Err(err!(
+                        "`BindingResources::Sampler` provided, but descriptor type is not {}",
+                        "`Sampler`",
+                    ))?
+                }
+                let count = __variant_some!(ShaderResourceCount::Static = binding.count)
+                    .unwrap();
+                if samplers.len() != count as usize
+                {
+                    Err(err!(
+                        "pipeline binding count `{count}` is not the same as `BindingResource::Sampler` count",
+                    ))?
+                }
+                let mut image_infos = FixedVec32::with_capacity_in(
+                    samplers.len() as u32,
+                    alloc,
+                ).unwrap();
+                let cache = self.commands.command_buffer_mut()
+                    .state_cache.as_mut().unwrap();
+                image_infos.extend(samplers
+                    .iter()
+                    .map(|sampler| {
+                        cache.samplers.insert((*sampler).clone());
+                        vk::DescriptorImageInfo {
+                            sampler: sampler.handle(),
+                            image_view: vk::ImageView::null(),
+                            image_layout: vk::ImageLayout::from_raw(0),
+                        }
+                    }));
+                let write = vk::WriteDescriptorSet::default()
+                    .dst_binding(binding.binding)
+                    .dst_array_element(0)
+                    .descriptor_type(binding.ty.into())
+                    .image_info(&image_infos);
+                let device = self.commands.command_buffer().device();
+                unsafe {
+                    device.functions()
+                        .cmd_push_descriptor_set(
+                            self.commands.command_buffer().handle(),
+                            self.commands.bind_point(),
+                            layout.handle(),
+                            binding.set,
+                            &[write],
+                        );
+                }
+            },
+            BindingResources::ImageSampler(img_samplers) => {
+                if !matches!(
+                    binding.ty,
+                    DescriptorType::CombinedImageSampler
+                ) {
+                    Err(err!(
+                        "`BindingResources::ImageSampler` provided, but descriptor type is not {}",
+                        "`CombinedImageSampler`",
+                    ))?
+                }
+                let count = __variant_some!(ShaderResourceCount::Static = binding.count)
+                    .unwrap();
+                if img_samplers.len() != count as usize
+                {
+                    Err(err!(
+                        "pipeline binding count `{count}` is not the same as `BindingResource::Image` count",
+                    ))?
+                }
+                let mut err = None;
+                let mut image_infos = FixedVec32::with_capacity_in(
+                    img_samplers.len() as u32,
+                    alloc,
+                ).unwrap();
+                let queue_family_index = self.commands
+                    .command_buffer().pool()
+                    .queue().family_index();
+                let mut cache = self.commands.command_buffer_mut()
+                    .state_cache.take().unwrap();
+                let stage = binding.execution_model.into();
+                let access = vk::AccessFlags2::SHADER_READ
+                    | vk::AccessFlags2::SHADER_WRITE;
+                image_infos.extend(img_samplers
+                    .iter()
+                    .enumerate()
+                    .map_while(|(i, img)| {
+                        if !img
+                            .image_view
+                            .image()
+                            .usage()
+                            .contains(ImageUsages::SAMPLED)
+                        {
+                            err = Some(err!(
+                                "image at index `{i}` cannot be used as a sampled image",
+                            ));
+                            None?
+                        }
+                        unsafe {
+                            cache.insert_image(
+                                img.image_view.image().clone(),
+                                ImageState {
+                                    stage,
+                                    access,
+                                    queue_family_index,
+                                    layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                                },
+                                img.image_view.subresource_range(),
+                                &self.commands.command_buffer().tmp_alloc,
+                            );
+                        }
+                        cache.samplers
+                            .insert(img.sampler.clone());
+                        cache.image_views
+                            .insert(img.image_view.clone());
+                        Some(vk::DescriptorImageInfo {
+                            sampler: img.sampler.handle(),
+                            image_view: img.image_view.handle(),
+                            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                        })
+                    }));
+                self.commands.command_buffer_mut()
+                    .state_cache = Some(cache);
+                if let Some(err) = err {
+                    Err(err)?
+                }
+                let write = vk::WriteDescriptorSet::default()
+                    .dst_binding(binding.binding)
+                    .dst_array_element(0)
+                    .descriptor_type(binding.ty.into())
+                    .image_info(&image_infos);
+                let device = self.commands.command_buffer().device();
+                unsafe {
+                    device.functions()
+                        .cmd_push_descriptor_set(
+                            self.commands.command_buffer().handle(),
+                            self.commands.bind_point(),
+                            layout.handle(),
+                            binding.set,
+                            &[write],
+                        );
+                }
+            },
+            BindingResources::InlineUniformBlock(_) => {
+                Err(err!(
+                    "`BindingResource::InlineUniformBlock` cannot be pushed to a command buffer",
+                ))?
+            },
         }
         let status = self.commands.descriptor_status_mut()
             .iter_mut()

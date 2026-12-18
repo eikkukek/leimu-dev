@@ -61,9 +61,9 @@ super::make_state! {
         // color blend
         [logic_op_enable: LogicOpEnable => enable: bool],
         [logic_op: LogicOp => op: LogicOp],
-        color_blend_equation: ColorBlendEquation<'a, 'static>,
-        color_blend_enable: ColorBlendEnable<'a, 'static>,
-        color_write_mask: ColorWriteMask<'a, 'static>,
+        <color_blend_equation: ColorBlendEquation<'a, 'static> => equations: &'a [ColorBlendEquation]>,
+        <color_blend_enable: ColorBlendEnable<'a, 'static> => enables: &'a [bool]>,
+        <color_write_mask: ColorWriteMask<'a, 'static> => masks: &'a [ColorComponents]>,
         [blend_constants: BlendConstants => constants: [f32; 4]],
     }
 

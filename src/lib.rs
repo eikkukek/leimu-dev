@@ -14,6 +14,7 @@ pub mod iter;
 mod vk_callbacks;
 mod string;
 mod c_string;
+mod env;
 mod format;
 mod flags;
 mod enums;
@@ -26,7 +27,7 @@ mod gpu;
 mod features;
 mod memory;
 mod device;
-mod command;
+mod commands;
 mod pipeline;
 mod address;
 pub mod attributes;
@@ -62,7 +63,7 @@ pub use structs::*;
 pub use instance::*;
 pub use limits::*;
 pub use gpu::*;
-pub use command::*;
+pub use commands::*;
 pub use memory::*;
 pub use device::*;
 pub use pipeline::*;
@@ -75,6 +76,7 @@ pub use swapchain::*;
 pub use queries::*;
 pub use shader::*;
 pub use descriptor::*;
+pub use env::*;
 
 pub use raw_window_handle;
 
@@ -101,70 +103,6 @@ pub(crate) trait Arced: Sized {
 impl<T: Sized> Arced for T {}
 
 pub use features::prelude::*;
-
-mod env {
-
-    use super::*;
-
-    use std::ffi::{CStr, CString};
-
-    /// Gets the version of the application through the `CARGO_PKG_VERSION_*` environment
-    /// variables.
-    pub fn application_version() -> Version {
-        use crate::sync::LazyLock;
-        static VERSION: LazyLock<Version> = LazyLock::new(|| {
-            let mut major = 0;
-            let mut minor = 0;
-            let mut patch = 0;
-            for (var, value) in std::env::vars() {
-                if var == "CARGO_PKG_VERSION_MAJOR" {
-                    major = str::parse(&value).unwrap();
-                } else if var == "CARGO_PKG_VERSION_MINOR" {
-                    minor = str::parse(&value).unwrap();
-                } else if var == "CARGO_PKG_VERSION_PATCH" {
-                    patch = str::parse(&value).unwrap();
-                }
-            }
-            Version::new(0, major, minor, patch)
-        });
-        *VERSION
-    }
-
-    /// Gets the name of the application through the `CARGO_PKG_NAME` environment
-    /// variable.
-    ///
-    /// Returns the name as both `str` and `CStr` as a `(&str, &CStr)` tuple.
-    pub fn application_name() -> (&'static str, &'static CStr) {
-        use crate::sync::LazyLock;
-        static NAME: LazyLock<(String, CString)> = LazyLock::new(|| {
-            let value = std::env::vars()
-                .find(|(var, _)| var == "CARGO_PKG_NAME")
-                .map(|(_, value)| value)
-                .unwrap_or_default();
-            let mut bytes: Vec<u8> = value.as_bytes().to_vec();
-            bytes.push(0);
-            let cvalue = CString
-                ::from_vec_with_nul(bytes)
-                .unwrap();
-            (value, cvalue)
-        });
-        (&NAME.0, &NAME.1)
-    }
-
-    /// Returns the version of `leimu`.
-    pub fn engine_version() -> Version {
-        Version::new(0, 0, 1, 0)
-    }
-
-    /// Returns the name "leimu".
-    ///
-    /// Returns the name as both `str` and `CStr` as a `(&str, &CStr)` tuple.
-    pub fn engine_name() -> (&'static str, &'static CStr) {
-        ("leimu", c"leimu")
-    }
-}
-
-pub use env::*;
 
 /// Vulkan API version 1.0.
 pub const VULKAN_API_VERSION_1_0: Version = Version(tuhka::vk::API_VERSION_1_0);
