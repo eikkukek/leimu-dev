@@ -55,7 +55,7 @@ impl Buffers {
 }
 
 struct Inner {
-    tag: Option<CompactStr>,
+    attributes: attributes::CommandPoolAttributes<CompactStr>,
     device: Device,
     queue: DeviceQueue,
     handle: vk::CommandPool,
@@ -77,12 +77,17 @@ impl Drop for Inner {
                     cb,
                 ),
             );
-            if let Some(tag) = &self.tag {
+            if let Some(tag) = &self.attributes.tag {
                 log::trace!("destroyed `CommandPool` `{tag}`");
             }
         }
     }
 }
+
+/// Specifies parameters for [`CommandPool`] creation.
+///
+/// This **can** be used to create a [`CommandPool`] with [`DeviceQueue::create_command_pool`].
+pub type CommandPoolAttributes<'a> = attributes::CommandPoolAttributes<&'a str>;
 
 /// A command pool, which **can** be used to allocate [command buffers] with
 /// [`Self::allocate_command_buffer`].
@@ -98,16 +103,17 @@ pub struct CommandPool {
 impl CommandPool {
 
     pub(crate) fn new(
-        device: Device,
-        tag: Option<&str>,
         queue: DeviceQueue,
+        attributes: CommandPoolAttributes<'_>,
     ) -> Result<Self, Error> {
-        if let Some(tag) = tag {
+        if let Some(tag) = attributes.tag {
             log::trace!("validating `CommandPool` `{tag}`");
         }
-        if device.id() != queue.device_id() {
-            panic!("queue `{}` originates from a different device", queue.tag());
-        }
+        let device = queue
+            .device()
+            .ok_or_else(|| err!(
+                "the `Device` of this queue is destroyed",
+            ))?;
         let create_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(queue.family_index())
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
@@ -120,7 +126,7 @@ impl CommandPool {
         }).describe_err("`vkCreateCommandPool` failed")?;
         Ok(Self {
             inner: Inner {
-                tag: tag.map(Into::into),
+                attributes: attributes.map_tag(Into::into),
                 device,
                 queue,
                 handle,
@@ -143,19 +149,25 @@ impl CommandPool {
         }
     }
 
-    /// Gets the tag assigned to this command pool.
+    /// Returns the attributes used to create this pool.
     #[inline]
-    pub fn tag(&self) -> Option<&str> {
-        self.inner.tag.as_deref()
+    pub fn attributes(&self) -> CommandPoolAttributes<'_> {
+        self.inner.attributes.as_deref()
     }
 
-    /// Gets the [`Device`] this command pool was created with.
+    /// Returns the tag assigned to this command pool.
+    #[inline]
+    pub fn tag(&self) -> Option<&str> {
+        self.attributes().tag
+    }
+
+    /// Returns the [`Device`] this command pool was created with.
     #[inline]
     pub fn device(&self) -> &Device {
         &self.inner.device
     }
 
-    /// Gets the [`DeviceQueue`] of this command pool.
+    /// Returns the [`DeviceQueue`] of this command pool.
     #[inline]
     pub fn queue(&self) -> &DeviceQueue {
         &self.inner.queue

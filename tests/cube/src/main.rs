@@ -100,6 +100,7 @@ fn create_ferris_image(
             size: size_of_val(ferris.as_slice()) as leimu::DeviceSize,
             usage: leimu::BufferUsages::TRANSFER_SRC,
             memory_type: leimu::MemoryType::HostVisiblePreferNonDeviceLocal,
+            ..Default::default()
         },
         None
     )?;
@@ -478,9 +479,11 @@ fn main() -> Result<(), leimu::AnyError> {
             surface,
             present_queue.clone(),
         )?;
-        let command_pool = device.create_command_pool(
-            Some("main command pool"),
-            present_queue.clone(),
+        let command_pool = present_queue.create_command_pool(
+            leimu::CommandPoolAttributes {
+                tag: Some("main command pool"),
+                ..Default::default()
+            },
         )?;
         let mut command_buffer = command_pool
             .allocate_command_buffer()?
@@ -493,6 +496,7 @@ fn main() -> Result<(), leimu::AnyError> {
                     combined_image_sampler: 1.try_into().ok(),
                     ..Default::default()
                 },
+                ..Default::default()
             },
             None
         )?;

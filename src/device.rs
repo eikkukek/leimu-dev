@@ -13,7 +13,14 @@ use core::{
 use tuhka::vk;
 
 use crate::{
-    sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, self}},
+    sync::{
+        Arc,
+        Weak,
+        OnceLock,
+        Mutex,
+        MutexGuard,
+        atomic::{AtomicBool, self},
+    },
     mem::{
         alloc_vec::Vec32,
         vec32,
@@ -186,7 +193,7 @@ static DEVICE_LOCK: Mutex<DeviceId> = Mutex::new(DeviceId(0));
 /// [command buffers]: CommandBuffer
 #[derive(Clone)]
 pub struct DeviceQueue {
-    device_id: DeviceId,
+    device: OnceLock<Weak<Inner>>,
     tag: CompactStr,
     handle: vk::Queue,
     flags: QueueFlags,
@@ -201,10 +208,17 @@ impl DeviceQueue {
         &self.tag
     }
 
-    /// Gets the [`DeviceId`] of the [`Device`] this queue originates from.
+    /// Gets the [`Device`] this queue originates from.
+    ///
+    /// Returns `None` if the device is destroyed.
     #[inline]
-    pub fn device_id(&self) -> DeviceId {
-        self.device_id
+    pub fn device(&self) -> Option<Device> {
+        Some(Device {
+            inner: unsafe { self.device
+                .get()
+                .unwrap_unchecked()
+            }.upgrade()?,
+        })
     }
 
     /// Gets the [`QueueFlags`] describing the capabilities of this queue.
@@ -222,6 +236,18 @@ impl DeviceQueue {
     #[inline]
     pub(crate) fn handle(&self) -> vk::Queue {
         self.handle
+    }
+    
+    /// Creates a [`CommandPool`] from using this queue.
+    ///
+    /// # Valid usage
+    /// - The [`Device`] this pool originates from **must** not have been destroyed.
+    #[inline]
+    pub fn create_command_pool(
+        &self,
+        attributes: CommandPoolAttributes<'_>,
+    ) -> Result<CommandPool, Error> {
+        CommandPool::new(self.clone(), attributes)
     }
 }
 
@@ -596,7 +622,7 @@ impl Device {
                 guard.1.get_device_queue(family_index, queue_index)
             };
             let queue = DeviceQueue {
-                device_id,
+                device: OnceLock::new(),
                 tag: name.into(),
                 handle,
                 flags,
@@ -611,7 +637,7 @@ impl Device {
         for (name, alias) in queue_aliases {
             if let Some(queue) = queues.get(name).cloned() {
                 if !queues.insert(DeviceQueue {
-                    device_id,
+                    device: OnceLock::new(),
                     tag: alias.into(),
                     handle: queue.handle,
                     flags: queue.flags,
@@ -629,7 +655,7 @@ impl Device {
         }
         log::info!("created `Device` from GPU `{}`", gpu_info.name);
         *lock = device_id;
-        Ok(Self { inner: Inner {
+        let _self = Self { inner: Inner {
             _lock: DeviceLock { _lock: lock, },
             device_id,
             gpu_info,
@@ -641,7 +667,14 @@ impl Device {
             supported_enums: ctx.supported_enums,
             supported_flags32: ctx.supported_flags32,
             poll_state: Mutex::default(),
-        }.arced()})
+        }.arced()};
+        for queue in &_self.inner.queues {
+            queue.device
+                .get_or_init(||
+                    Arc::downgrade(&_self.inner)
+                );
+        }
+        Ok(_self)
     }
 
     /// Returns [`tuhka::Device`], which contains all core Vulkan 1.4 device-level function
@@ -727,7 +760,7 @@ impl Device {
     /// The valid parameters for creating the sampler are described in the fields of
     /// [`SamplerAttributes`].
     #[inline]
-    pub fn create_sampler(&self, attributes: SamplerAttributes) -> Result<Sampler, Error> {
+    pub fn create_sampler(&self, attributes: SamplerAttributes<'_>) -> Result<Sampler, Error> {
         Sampler::new(self.clone(), attributes)
     }
 
@@ -1033,26 +1066,6 @@ impl Device {
     ) -> Result<Image, Error>
     {
         Image::new(self.clone(), &attributes, alloc.into().unwrap_or_default())
-    } 
-
-    /// Creates a [`CommandPool`].
-    ///
-    /// # Parameters
-    /// - `tag`: an optional debug tag assigned to this command pool.
-    /// - `queue`: the [`DeviceQueue`] that [command buffers] allocated from this pool are
-    ///   submitted to.
-    ///
-    /// # Panics
-    /// if [`DeviceId`] of `queue` is different from the id of `self`.
-    ///
-    /// [command buffers]: CommandBuffer
-    #[inline]
-    pub fn create_command_pool<'a>( 
-        &self,
-        tag: impl Into<Option<&'a str>>,
-        queue: DeviceQueue,
-    ) -> Result<CommandPool, Error> {
-        CommandPool::new(self.clone(), tag.into(), queue)
     }
 
     /// Creates a [`Swapchain`].

@@ -48,7 +48,7 @@ bitflags! {
     ///
     /// [1]: vk_14::maintenance5
     #[repr(transparent)]
-    #[derive(Clone, Copy, ByteEq, ByteHash, Debug)]
+    #[derive(Default, Clone, Copy, ByteEq, ByteHash, Debug)]
     pub struct BufferUsages: Flags64 {
         /// Specifies that the buffer **can** be used as the source of a transfer command.
         const TRANSFER_SRC = vk::BufferUsageFlags2::TRANSFER_SRC.as_raw();

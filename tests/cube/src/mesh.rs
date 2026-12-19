@@ -36,6 +36,7 @@ impl Mesh {
                 usage: leimu::BufferUsages::STORAGE_BUFFER
                     | leimu::BufferUsages::VERTEX_BUFFER,
                 memory_type: leimu::MemoryType::HostVisiblePreferDeviceLocal,
+                ..Default::default()
             },
             None
         )?;
@@ -45,6 +46,7 @@ impl Mesh {
                 size: size_of_val(indices) as leimu::DeviceSize,
                 usage: leimu::BufferUsages::INDEX_BUFFER,
                 memory_type: leimu::MemoryType::HostVisiblePreferDeviceLocal,
+                ..Default::default()
             },
             None,
         )?;

@@ -51,45 +51,6 @@ unsafe impl NoUninit for SamplerFlags {}
 /// The valid parameters of this structure is described in each field.
 pub type SamplerAttributes<'a> = attributes::SamplerAttributes<&'a str>;
 
-impl PartialEq for SamplerAttributes<'_> {
-
-    #[inline]
-    fn eq(&self, other: &Self) -> bool {
-        eq(&self.tag, &other.tag) &&
-        eq(&self.flags, &other.flags) &&
-        eq(&self.mag_filter, &other.mag_filter) &&
-        eq(&self.min_filter, &other.min_filter) &&
-        eq(&self.mipmap_mode, &other.mipmap_mode) &&
-        eq(&self.wrapping_mode, &other.wrapping_mode) &&
-        eq(bytemuck::bytes_of(&self.mip_lod_bias), bytemuck::bytes_of(&other.mip_lod_bias)) &&
-        eq(bytemuck::bytes_of(&self.max_anisotropy), bytemuck::bytes_of(&other.max_anisotropy)) &&
-        eq(&self.compare_op, &other.compare_op) &&
-        eq(bytemuck::bytes_of(&self.min_lod), bytemuck::bytes_of(&other.min_lod)) &&
-        eq(bytemuck::bytes_of(&self.max_lod), bytemuck::bytes_of(&other.max_lod)) &&
-        eq(&self.border_color, &other.border_color)
-    }
-}
-
-impl Default for SamplerAttributes<'_> {
-
-    fn default() -> Self {
-        Self {
-            tag: None,
-            flags: default(),
-            mag_filter: default(),
-            min_filter: default(),
-            mipmap_mode: default(),
-            wrapping_mode: default(),
-            mip_lod_bias: 0.0,
-            max_anisotropy: 1.0,
-            compare_op: default(),
-            min_lod: 0.0,
-            max_lod: 0.0,
-            border_color: default(),
-        }
-    }
-}
-
 struct Inner {
     device: Device,
     id: SamplerId,
@@ -242,7 +203,7 @@ impl Sampler {
                 device,
                 id: SamplerId::next(),
                 handle,
-                attributes: attributes.map_tag(|&tag| tag.into()),
+                attributes: attributes.map_tag(Into::into),
             }.arced(),
         })
     }
@@ -256,15 +217,13 @@ impl Sampler {
     /// Returns the assigned tag of this sampler.
     #[inline]
     pub fn tag(&self) -> Option<&str> {
-        self.inner.attributes.tag
-            .as_deref()
+        self.inner.attributes.tag.as_deref()
     }
 
     /// Returns the attributes used to create this sampler.
     #[inline]
     pub fn attributes(&self) -> attributes::SamplerAttributes<&str> {
-        self.inner.attributes
-            .map_tag(|t| t.as_str())
+        self.inner.attributes.as_deref()
     }
 
     #[inline]

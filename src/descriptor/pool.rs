@@ -15,7 +15,7 @@ use mem::alloc_vec::FixedVec32;
 use mem::pack::{pack_alloc, pack_block};
 
 /// Specifies how many descriptors of each [`DescriptorType`] to allocate in a [`DescriptorPool`].
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DescriptorPoolSizes {
     /// Specifies how many descriptors of [`DescriptorType::Sampler`] to allocate.
     pub sampler: Option<NonZeroU32>,
@@ -246,7 +246,7 @@ impl DescriptorPool {
                 device,
                 handle: Mutex::new(handle),
                 ref_count: AtomicU64::new(1),
-                attributes: attributes.map_tag(|_| tag_slice),
+                attributes: attributes.map_tag(|_| tag_slice.unwrap()),
                 pack_layout: pack_allocation.1,
             });
         }
@@ -287,7 +287,9 @@ impl DescriptorPool {
     pub fn attributes(&self) -> DescriptorPoolAttributes<'_> {
         unsafe {
             self.inner().attributes
-                .map_tag(|_| self.tag())
+                .map_tag(|t| {
+                    str::from_utf8_unchecked(t.as_ref())
+                })
         }
     }
 

@@ -236,8 +236,12 @@ impl<'a> Swapchain<'a> {
                 "attempting to create `Swapchain` when the `vk_khr::swapchain` feature is not enabled",
             ))?
         }
-        let command_pool = device.create_command_pool(None, present_queue)
-            .describe_err("failed to create command pool")?;
+        let command_pool = present_queue.create_command_pool(
+            CommandPoolAttributes {
+                tag: Some("swapchain command pool"),
+                ..Default::default()
+            }
+        ).describe_err("failed to create command pool")?;
         if unsafe {
             surface.instance()
                 .surface_functions().unwrap()
@@ -508,6 +512,7 @@ impl<'a> Swapchain<'a> {
                         dimensions: ImageViewDim::Dim2,
                         range: default(),
                         component_mapping: default(),
+                        ..Default::default()
                     },
                     None,
                 ).expect("failed to create swapchain image view")

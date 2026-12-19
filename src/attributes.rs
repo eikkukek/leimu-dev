@@ -1,6 +1,10 @@
 //! Contains various attribute structures.
 
-use core::num::NonZeroU32;
+use core::{
+    ops::Deref,
+    num::NonZeroU32,
+    hash::{Hash, self},
+};
 
 use crate::*;
 
@@ -87,19 +91,20 @@ pub struct SamplerAttributes<T> {
     ///
     /// The default value is [`SamplerBorderColor::FloatTransparentBlack`].
     pub border_color: SamplerBorderColor,
+    #[doc(hidden)]
+    pub _non_exhaustive: (),
 }
 impl<T> SamplerAttributes<T> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<'a, U>(
-        &'a self,
-        f: impl FnOnce(&'a T) -> U,
+    pub fn map_tag<U>(
+        mut self,
+        f: impl FnOnce(T) -> U,
     ) -> SamplerAttributes<U>
-        where U: 'a
     {
         SamplerAttributes {
-            tag: self.tag.as_ref().map(f),
+            tag: self.tag.take().map(f),
             flags: self.flags,
             mag_filter: self.mag_filter,
             min_filter: self.min_filter,
@@ -111,6 +116,100 @@ impl<T> SamplerAttributes<T> {
             min_lod: self.min_lod,
             max_lod: self.max_lod,
             border_color: self.border_color,
+            _non_exhaustive: (),
+        }
+    }
+
+    /// Returns new [`SamplerAttributes`] where the tag is mapped according to
+    /// [`Deref`].
+    #[inline]
+    pub fn as_deref(&self) -> SamplerAttributes<&T::Target>
+        where T: Deref
+    {
+        SamplerAttributes {
+            tag: self.tag.as_deref(),
+            flags: self.flags,
+            mag_filter: self.mag_filter,
+            min_filter: self.min_filter,
+            mipmap_mode: self.mipmap_mode,
+            wrapping_mode: self.wrapping_mode,
+            mip_lod_bias: self.mip_lod_bias,
+            max_anisotropy: self.max_anisotropy,
+            compare_op: self.compare_op,
+            min_lod: self.min_lod,
+            max_lod: self.max_lod,
+            border_color: self.border_color,
+            _non_exhaustive: (),
+        }
+    }
+}
+impl<T> Default for SamplerAttributes<T> {
+
+    fn default() -> Self {
+        Self {
+            tag: None,
+            flags: default(),
+            mag_filter: default(),
+            min_filter: default(),
+            mipmap_mode: default(),
+            wrapping_mode: default(),
+            mip_lod_bias: 0.0,
+            max_anisotropy: 1.0,
+            compare_op: default(),
+            min_lod: 0.0,
+            max_lod: 0.0,
+            border_color: default(),
+            _non_exhaustive: (),
+        }
+    }
+}
+impl<T> PartialEq for SamplerAttributes<T>
+    where T: PartialEq,
+{
+
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.tag == other.tag
+        && eq(&self.flags, &other.flags)
+        && eq(&self.mag_filter, &other.mag_filter)
+        && eq(&self.min_filter, &other.min_filter)
+        && eq(&self.mipmap_mode, &other.mipmap_mode)
+        && eq(&self.wrapping_mode, &other.wrapping_mode)
+        && eq(bytemuck::bytes_of(&self.mip_lod_bias), bytemuck::bytes_of(&other.mip_lod_bias))
+        && eq(bytemuck::bytes_of(&self.max_anisotropy), bytemuck::bytes_of(&other.max_anisotropy))
+        && eq(&self.compare_op, &other.compare_op)
+        && eq(bytemuck::bytes_of(&self.min_lod), bytemuck::bytes_of(&other.min_lod))
+        && eq(bytemuck::bytes_of(&self.max_lod), bytemuck::bytes_of(&other.max_lod))
+        && eq(&self.border_color, &other.border_color)
+    }
+}
+impl<T> Eq for SamplerAttributes<T>
+    where T: Eq
+{}
+impl<T> Hash for SamplerAttributes<T>
+    where T: Hash
+{
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        macro_rules! hash {
+            ($($field:expr),* $(,)?) => {
+                $(
+                    $field.hash(state);
+                )*
+            };
+        }
+        hash! {
+            self.tag,
+            self.flags,
+            self.mag_filter,
+            self.min_filter,
+            self.mipmap_mode,
+            self.wrapping_mode,
+            bytemuck::bytes_of(&self.mip_lod_bias),
+            bytemuck::bytes_of(&self.max_anisotropy),
+            self.compare_op,
+            bytemuck::bytes_of(&self.min_lod),
+            bytemuck::bytes_of(&self.max_lod),
+            self.border_color,
         }
     }
 }
@@ -120,7 +219,7 @@ impl<T> SamplerAttributes<T> {
 ///
 /// # Valid usage
 /// The valid parameters of this structure is described in each field.
-#[derive(Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BufferAttributes<T> {
     /// An optional debug tag of the buffer.
     pub tag: Option<T>,
@@ -137,23 +236,41 @@ pub struct BufferAttributes<T> {
     pub usage: BufferUsages,
     /// Specifies what type of memory this buffer is backed by.
     pub memory_type: MemoryType,
+    #[doc(hidden)]
+    pub _non_exhaustive: (),
 }
 impl<T> BufferAttributes<T> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> BufferAttributes<U> {
+    pub fn map_tag<U>(self, f: impl FnOnce(T) -> U) -> BufferAttributes<U> {
         BufferAttributes {
-            tag: f(self.tag),
+            tag: self.tag.map(f),
             size: self.size,
             usage: self.usage,
             memory_type: self.memory_type,
+            _non_exhaustive: (),
+        }
+    }
+
+    /// Returns new [`BufferAttributes`] where the tag is mapped according to
+    /// [`Deref`].
+    #[inline]
+    pub fn as_deref(&self) -> BufferAttributes<&T::Target>
+        where T: Deref
+    {
+        BufferAttributes {
+            tag: self.tag.as_deref(),
+            size: self.size,
+            usage: self.usage,
+            memory_type: self.memory_type,
+            _non_exhaustive: (),
         }
     }
 }
 
 /// Parameters of a newly created [`Image`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ImageAttributes<T, V> {
     /// The debug tag of the image.
     pub tag: Option<T>,
@@ -261,9 +378,11 @@ pub struct ImageAttributes<T, V> {
     ///
     /// The default value is [`MemoryType::DeviceLocal`].
     pub memory_type: MemoryType,
+    #[doc(hidden)]
+    pub _non_exhaustive: (),
 }
-impl<T, M> Default for ImageAttributes<T, M>
-    where M: Default
+impl<T, V> Default for ImageAttributes<T, V>
+    where V: Default
 {
 
     #[inline]
@@ -281,16 +400,17 @@ impl<T, M> Default for ImageAttributes<T, M>
             view_formats: default(),
             extent: ImageExtent { width: 1, height: 1, depth: 1 },
             memory_type: default(),
+            _non_exhaustive: (),
         }
     }
 }
-impl<T, M> ImageAttributes<T, M> {
+impl<T, V> ImageAttributes<T, V> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> ImageAttributes<U, M> {
+    pub fn map_tag<U>(self, f: impl FnOnce(T) -> U) -> ImageAttributes<U, V> {
         ImageAttributes {
-            tag: f(self.tag),
+            tag: self.tag.map(f),
             format: self.format,
             mip_levels: self.mip_levels,
             array_layers: self.array_layers,
@@ -302,12 +422,13 @@ impl<T, M> ImageAttributes<T, M> {
             view_formats: self.view_formats,
             extent: self.extent,
             memory_type: self.memory_type,
+            _non_exhaustive: (),
         }
     }
 
     /// Maps the view formats type..
     #[inline]
-    pub fn map_view_formats<U>(self, f: impl FnOnce(M) -> U) -> ImageAttributes<T, U> {
+    pub fn map_view_formats<U>(self, f: impl FnOnce(V) -> U) -> ImageAttributes<T, U> {
         ImageAttributes {
             tag: self.tag,
             format: self.format,
@@ -321,11 +442,37 @@ impl<T, M> ImageAttributes<T, M> {
             view_formats: f(self.view_formats),
             extent: self.extent,
             memory_type: self.memory_type,
+            _non_exhaustive: (),
+        }
+    }
+
+    /// Returns new [`ImageAttributes`] where the tag and view formats are mapped
+    /// according to [`Deref`].
+    #[inline]
+    pub fn as_deref(&self) -> ImageAttributes<&T::Target, &V::Target>
+        where
+            T: Deref,
+            V: Deref,
+    {
+        ImageAttributes {
+            tag: self.tag.as_deref(),
+            format: self.format,
+            mip_levels: self.mip_levels,
+            array_layers: self.array_layers,
+            samples: self.samples,
+            usage: self.usage,
+            stencil_usage: self.stencil_usage,
+            dimensions: self.dimensions,
+            view_compatibility: self.view_compatibility,
+            view_formats: self.view_formats.deref(),
+            extent: self.extent,
+            memory_type: self.memory_type,
+            _non_exhaustive: (),
         }
     }
 }
 /// Parameters of a newly created [`ImageView`].
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ImageViewAttributes<T> {
     /// The debug tag of the image view.
     pub tag: Option<T>,
@@ -402,9 +549,43 @@ pub struct ImageViewAttributes<T> {
     pub range: ImageSubresourceRange,
     /// Specifies how the image view maps the components of the image:
     pub component_mapping: ComponentMapping,
+    #[doc(hidden)]
+    pub _non_exhaustive: (),
+}
+impl<T> ImageViewAttributes<T> {
+
+    /// Maps the tag type.
+    #[inline]
+    pub fn map_tag<U>(self, f: impl FnOnce(T) -> U) -> ImageViewAttributes<U> {
+        ImageViewAttributes {
+            tag: self.tag.map(f),
+            format: self.format,
+            dimensions: self.dimensions,
+            range: self.range,
+            component_mapping: self.component_mapping,
+            _non_exhaustive: (),
+        }
+    }
+
+    /// Returns new [`ImageViewAttributes`] where the tag is mapped
+    /// according to [`Deref`].
+    #[inline]
+    pub fn as_deref(&self) -> ImageViewAttributes<&T::Target>
+        where
+            T: Deref,
+    {
+        ImageViewAttributes {
+            tag: self.tag.as_deref(),
+            format: self.format,
+            dimensions: self.dimensions,
+            range: self.range,
+            component_mapping: self.component_mapping,
+            _non_exhaustive: (),
+        }
+    }
 }
 /// Parameters of a newly created [`DescriptorPool`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DescriptorPoolAttributes<S> {
     /// An optional debug tag of the pool.
     pub tag: Option<S>,
@@ -414,6 +595,8 @@ pub struct DescriptorPoolAttributes<S> {
     pub max_sets: NonZeroU32,
     /// Specifies how many descriptors to allocate for the pool.
     pub pool_sizes: DescriptorPoolSizes,
+    #[doc(hidden)]
+    pub _non_exhaustive: (),
 }
 impl<S> Default for DescriptorPoolAttributes<S> {
     #[inline]
@@ -422,6 +605,7 @@ impl<S> Default for DescriptorPoolAttributes<S> {
             tag: default(),
             max_sets: unsafe { NonZeroU32::new_unchecked(1) },
             pool_sizes: default(),
+            _non_exhaustive: (),
         }
     }
 }
@@ -429,11 +613,58 @@ impl<T> DescriptorPoolAttributes<T> {
 
     /// Maps the tag type.
     #[inline]
-    pub fn map_tag<U>(self, f: impl FnOnce(Option<T>) -> Option<U>) -> DescriptorPoolAttributes<U> {
+    pub fn map_tag<U>(self, f: impl FnOnce(T) -> U) -> DescriptorPoolAttributes<U> {
         DescriptorPoolAttributes {
-            tag: f(self.tag),
+            tag: self.tag.map(f),
             max_sets: self.max_sets,
             pool_sizes: self.pool_sizes,
+            _non_exhaustive: (),
+        }
+    }
+
+    /// Returns new [`DescriptorPoolAttributes`] where the tag is mapped
+    /// according to [`Deref`].
+    #[inline]
+    pub fn as_deref(&self) -> DescriptorPoolAttributes<&T::Target>
+        where T: Deref
+    {
+        DescriptorPoolAttributes {
+            tag: self.tag.as_deref(),
+            max_sets: self.max_sets,
+            pool_sizes: self.pool_sizes,
+            _non_exhaustive: (),
+        }
+    }
+}
+/// Parameters of a newly created [`CommandPool`].
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CommandPoolAttributes<T> {
+    /// An optional debug tag of the pool.
+    pub tag: Option<T>,
+    #[doc(hidden)]
+    pub _non_exhaustive: (),
+}
+
+impl<T> CommandPoolAttributes<T> {
+
+    /// Maps the tag type.
+    #[inline]
+    pub fn map_tag<U>(self, f: impl FnOnce(T) -> U) -> CommandPoolAttributes<U> {
+        CommandPoolAttributes {
+            tag: self.tag.map(f),
+            _non_exhaustive: (),
+        }
+    }
+
+    /// Returns new [`DescriptorPoolAttributes`] where the tag is mapped
+    /// according to [`Deref`].
+    #[inline]
+    pub fn as_deref(&self) -> CommandPoolAttributes<&T::Target>
+        where T: Deref
+    {
+        CommandPoolAttributes {
+            tag: self.tag.as_deref(),
+            _non_exhaustive: (),
         }
     }
 }
