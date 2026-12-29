@@ -253,7 +253,7 @@ impl Instance {
     #[inline]
     pub fn create_surface<'a>(
         &self,
-        tag: impl Into<Option<&str>>,
+        tag: impl Into<Option<&'a str>>,
         window: &'a dyn WindowHandle,
     ) -> Result<Surface<'a>, Error>
     {
