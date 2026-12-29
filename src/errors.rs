@@ -77,7 +77,7 @@ pub(super) mod prelude {
     /// A boxed `dyn` [`Error`][error::Error].
     pub type AnyError = Box<dyn error::Error + Send + Sync + 'static>;
 
-    /// The error type returned by all `leimu` functions which may fail.
+    /// The error type returned by most `leimu` functions which may fail.
     #[derive(Debug)]
     pub enum Error {
         /// Contains the description and source of this error.

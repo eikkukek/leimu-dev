@@ -253,11 +253,11 @@ impl Instance {
     #[inline]
     pub fn create_surface<'a>(
         &self,
-        tag: Option<&str>,
+        tag: impl Into<Option<&str>>,
         window: &'a dyn WindowHandle,
     ) -> Result<Surface<'a>, Error>
     {
-        Surface::new(self.clone(), tag, window)
+        Surface::new(self.clone(), tag.into(), window)
     }
 
     /// Finds all GPUs that match the given `attributes` and returns [`SuitableGpus`], which can be
