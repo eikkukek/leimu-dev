@@ -1085,13 +1085,13 @@ impl Device {
         &self,
         tag: impl Into<Option<&'b str>>,
         surface: Surface<'a>,
-        present_queue: DeviceQueue,
+        present_queue: &DeviceQueue,
     ) -> Result<Swapchain<'a>, Error> {
         Swapchain::new(
             tag.into(),
             surface,
             self.clone(),
-            present_queue,
+            present_queue.clone(),
         )
     }
 
