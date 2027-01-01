@@ -4388,6 +4388,9 @@ pub mod vk_12 {
                     ctx.set_features::<vk::PhysicalDeviceVulkan12Features, _>(|features| {
                         features.descriptor_binding_variable_descriptor_count(true)
                     });
+                    ctx.add_supported_flags32(
+                        DescriptorIndexingFeatures::VARIABLE_DESCRIPTOR_COUNT,
+                    );
                     Some(())
                 },
                 NAME,
@@ -4421,6 +4424,9 @@ pub mod vk_12 {
                     ctx.set_features::<vk::PhysicalDeviceVulkan12Features, _>(|features| {
                         features.descriptor_binding_variable_descriptor_count(true)
                     });
+                    ctx.add_supported_flags32(
+                        DescriptorIndexingFeatures::VARIABLE_DESCRIPTOR_COUNT,
+                    );
                     Some(())
                 },
                 NAME,

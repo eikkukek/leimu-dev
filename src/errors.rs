@@ -550,6 +550,12 @@ pub(super) mod prelude {
             /// The invalid descriptor type.
             descriptor_type: DescriptorType,
         },
+        /// Indicates that variable descriptor count was requested but the
+        /// [`vk_12::descriptor_binding_variable_descriptor_count`] feature is not enabled.
+        VariableDescriptorCountNotEnabled,
+        /// Indicates that both variable descriptor count and push descriptor was requested for a
+        /// set.
+        VariablePushDescriptorCount,
         /// Indicates that a Vulkan error occurred.
         VulkanError(VulkanError),
     }
@@ -625,6 +631,12 @@ pub(super) mod prelude {
                 },
                 Self::InvalidPushDescriptorType { descriptor_type } => {
                     write!(f, "push descriptor binding has an invalid descriptor type `{descriptor_type:?}`")
+                },
+                Self::VariableDescriptorCountNotEnabled => {
+                    write!(f, "the `vk_12::descriptor_binding_variable_descriptor_count` is not enabled")
+                },
+                Self::VariablePushDescriptorCount => {
+                    write!(f, "both variable descriptor count and push descriptor used in a set")
                 },
                 Self::VulkanError(_) => write!(f, "a Vulkan error occurred"),
             }

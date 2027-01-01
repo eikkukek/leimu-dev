@@ -373,6 +373,10 @@ bitflags! {
         ///
         /// [`runtime_descriptor_array`]: vk_12::runtime_descriptor_array
         const RUNTIME_DESCRIPTOR_ARRAY = 0x4000;
+        /// Specifies that [`runtime_descriptor_array`] is supported.
+        ///
+        /// [`runtime_descriptor_array`]: vk_12::runtime_descriptor_array
+        const VARIABLE_DESCRIPTOR_COUNT = 0x8000;
     }
 }
 unsafe impl NoUninit for DescriptorIndexingFeatures {}

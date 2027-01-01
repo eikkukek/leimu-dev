@@ -311,6 +311,7 @@ fn main() -> Result<(), leimu::AnyError> {
             .find_suitable_gpus(leimu::DeviceAttributes {
                 required_features: leimu::Features::from_iter([
                     leimu::vk_10::sampler_anisotropy::require(),
+                    leimu::vk_12::descriptor_binding_variable_descriptor_count::require(),
                     leimu::vk_14::push_descriptor::require(),
                     leimu::vk_khr::swapchain::require(),
                 ]),

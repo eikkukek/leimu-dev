@@ -306,6 +306,15 @@ pub struct DescriptorSetLayoutAttributes {
     /// [`max_push_descriptors`]: vk_14::push_descriptor::Properties::max_push_descriptors
     /// [`InlineUniformBlock`]: DescriptorType::InlineUniformBlock
     pub push_descriptor: bool,
+    /// Indicates that the last binding in this set has a variable descriptor count.
+    ///
+    /// The reflected descriptor count is then an upper bound to the number of descriptors in the
+    /// set.
+    ///
+    /// # Valid usage
+    /// - [`push_descriptor`][Self::push_descriptor] **must** be `false`.
+    /// - The [`vk_12::descriptor_binding_variable_descriptor_count`] feature **must** be enabeld.
+    pub variable_descriptor_count: bool,
     #[doc(hidden)]
     pub _non_exhaustive: (),
 }
@@ -863,6 +872,9 @@ impl PipelineLayout {
             let mut bindings = FixedVec32
                 ::with_capacity_in(binding_count, &tmp_alloc)
                 .unwrap();
+            let mut binding_flags = FixedVec32
+                ::with_len_in(binding_count, vk::DescriptorBindingFlags::empty(), &tmp_alloc)
+                .unwrap();
             let mut num_push_descriptors = 0;
             for r in v.0
                 .iter()
@@ -887,12 +899,26 @@ impl PipelineLayout {
                     ..Default::default()
                 });
             }
+            if attrs.variable_descriptor_count
+            {
+                if !device.are_flags32_supported(DescriptorIndexingFeatures::VARIABLE_DESCRIPTOR_COUNT) {
+                    Err(PipelineLayoutError::VariableDescriptorCountNotEnabled)?
+                }
+                if attrs.push_descriptor {
+                    Err(PipelineLayoutError::VariablePushDescriptorCount)?
+                }
+                if let Some(f) = binding_flags.last_mut() {
+                    *f = vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT;
+                }
+            }
             if num_push_descriptors > max_push_descriptors {
                 Err(PipelineLayoutError::TooManyPushDescriptors {
                     count: num_push_descriptors,
                     max_count: max_push_descriptors,
                 })?
             }
+            let mut binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
+                .binding_flags(&binding_flags);
             let create_info = vk::DescriptorSetLayoutCreateInfo {
                 flags: if attrs.push_descriptor {
                     vk::DescriptorSetLayoutCreateFlags::PUSH_DESCRIPTOR
@@ -900,7 +926,7 @@ impl PipelineLayout {
                     default()
                 },
                 ..Default::default()
-            }.bindings(&bindings);
+            }.bindings(&bindings).push_next(&mut binding_flags);
             *set = device.use_allocation_callbacks(|cb| unsafe {
                 device.functions()
                     .create_descriptor_set_layout(

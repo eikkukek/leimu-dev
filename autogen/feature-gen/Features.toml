@@ -424,6 +424,9 @@ title = "shader_int8"
 [[vk_12.features]]
 doc = ["Specifies whether descriptor sets with a variable-sized last binding is supported."]
 title = "descriptor_binding_variable_descriptor_count"
+flags32 = [
+  "DescriptorIndexingFeatures::VARIABLE_DESCRIPTOR_COUNT",
+]
 [[vk_12.features]]
 doc = ["Specifies whether SPIR-V `RunTimeDescriptorArray` capability is supported."]
 title = "runtime_descriptor_array"
