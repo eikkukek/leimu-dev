@@ -779,13 +779,18 @@ impl Device {
     ///
     /// [`Allocator`]: core::alloc::Allocator
     #[inline]
-    pub fn create_buffer(
+    pub fn create_buffer<'a>(
         &self,
-        attributes: BufferAttributes<'_>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        attributes: BufferAttributes<'a>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<Buffer, Error>
     {
-        Buffer::new(self.clone(), attributes, alloc.into().unwrap_or_default())
+        Buffer::new(
+            self.clone(),
+            attributes,
+            alloc.into().cloned()
+            .unwrap_or_default()
+        )
     }
 
     /// Gets image creation limits for a set of parameters for a to-be created [`Image`] which are:
@@ -1059,13 +1064,17 @@ impl Device {
     /// [sample counts]: ImageAttributes::samples
     /// [`Allocator`]: core::alloc::Allocator
     #[inline]
-    pub fn create_image(
+    pub fn create_image<'a>(
         &self,
-        attributes: ImageAttributes<'_>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        attributes: ImageAttributes<'a>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<Image, Error>
     {
-        Image::new(self.clone(), &attributes, alloc.into().unwrap_or_default())
+        Image::new(
+            self.clone(),
+            &attributes,
+            alloc.into().cloned().unwrap_or_default(),
+        )
     }
 
     /// Creates a [`Swapchain`].
@@ -1107,12 +1116,16 @@ impl Device {
     /// # Valid usage
     /// Valid usage is described in [`ShaderModuleAttributes`].
     #[inline]
-    pub fn create_shader_module(
+    pub fn create_shader_module<'a>(
         &self,
-        attributes: ShaderModuleAttributes<'_>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        attributes: ShaderModuleAttributes<'a>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<ShaderModule, ShaderValidationError> {
-        ShaderModule::new(self.clone(), attributes, alloc.into().unwrap_or_default())
+        ShaderModule::new(
+            self.clone(),
+            attributes,
+            alloc.into().cloned().unwrap_or_default()
+        )
     } 
 
     /// Creates a [`PipelineLayout`].
@@ -1127,16 +1140,16 @@ impl Device {
     /// # Valid usage
     /// Valid usage is described in [`PipelineLayoutAttributes`].
     #[inline]
-    pub fn create_pipeline_layout(
+    pub fn create_pipeline_layout<'a>(
         &self,
-        attributes: PipelineLayoutAttributes<'_>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        attributes: PipelineLayoutAttributes<'a>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<PipelineLayout, PipelineLayoutError> {
         self.use_tmp_alloc(|tmp_alloc| {
             PipelineLayout::new(
                 self.clone(),
                 attributes,
-                alloc.into().unwrap_or_default(),
+                alloc.into().cloned().unwrap_or_default(),
                 tmp_alloc,
             )
         }) 
@@ -1177,7 +1190,7 @@ impl Device {
         attributes: VertexPipelineAttributes<'a>,
         pipeline_layout: &PipelineLayout,
         pipeline_cache: impl Into<Option<&'a PipelineCache>>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<VertexPipeline, GraphicsPipelineError> {
         self.use_tmp_alloc(|tmp_alloc| {
             VertexPipeline::new(
@@ -1185,7 +1198,7 @@ impl Device {
                 attributes,
                 pipeline_layout.clone(),
                 pipeline_cache.into().cloned(), 
-                alloc.into().unwrap_or_default(),
+                alloc.into().cloned().unwrap_or_default(),
                 &tmp_alloc,
             )
         })
@@ -1211,7 +1224,7 @@ impl Device {
         attributes: MeshPipelineAttributes<'a>,
         pipeline_layout: &PipelineLayout,
         pipeline_cache: impl Into<Option<&'a PipelineCache>>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<MeshPipeline, GraphicsPipelineError> {
         self.use_tmp_alloc(|tmp_alloc| {
             MeshPipeline::new(
@@ -1219,7 +1232,7 @@ impl Device {
                 attributes,
                 pipeline_layout.clone(),
                 pipeline_cache.into().cloned(), 
-                alloc.into().unwrap_or_default(),
+                alloc.into().cloned().unwrap_or_default(),
                 &tmp_alloc,
             )
         })
@@ -1240,12 +1253,12 @@ impl Device {
     /// In addition to the valid usages of [`ComputePipelineAttributes`]:
     /// - the type of `pipeline_layout` **must** be [`PipelineLayoutType::compute`].
     #[inline]
-    pub fn create_compute_pipeline(
+    pub fn create_compute_pipeline<'a>(
         &self,
-        attributes: ComputePipelineAttributes<'_>,
+        attributes: ComputePipelineAttributes<'a>,
         pipeline_layout: &PipelineLayout,
         pipeline_cache: impl Into<Option<PipelineCache>>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<ComputePipeline, ComputePipelineError> {
         self.use_tmp_alloc(|arena| {
             ComputePipeline::new(
@@ -1253,7 +1266,7 @@ impl Device {
                 attributes,
                 pipeline_layout.clone(),
                 pipeline_cache.into(),
-                alloc.into().unwrap_or_default(),
+                alloc.into().cloned().unwrap_or_default(),
                 arena,
             )
         })
@@ -1268,16 +1281,16 @@ impl Device {
     ///   If the allocator fails to allocate, this function will panic. The total
     ///   allocation size can be queried with [`DescriptorPoolAttributes::calculate_allocation_size`].
     #[inline]
-    pub fn create_descriptor_pool(
+    pub fn create_descriptor_pool<'a>(
         &self,
-        attributes: DescriptorPoolAttributes<'_>,
-        alloc: impl Into<Option<AnyAllocator>>,
+        attributes: DescriptorPoolAttributes<'a>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<DescriptorPool, Error> {
         self.use_tmp_alloc(|tmp_alloc| {
             DescriptorPool::new(
                 self.clone(),
                 attributes,
-                alloc.into().unwrap_or_default(),
+                alloc.into().cloned().unwrap_or_default(),
                 &tmp_alloc,
             )
         })
