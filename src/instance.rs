@@ -123,7 +123,7 @@ impl Instance {
         let app_info = vk::ApplicationInfo::default()
             .application_name(&application_name)
             .application_version(application_version.as_u32())
-            .engine_name(engine_name().1)
+            .engine_name(c"leimu")
             .engine_version(engine_version().as_u32())
             .api_version(vk::make_api_version(0, 1, 4, 0));
         let create_info = vk::InstanceCreateInfo::default()
@@ -172,7 +172,7 @@ impl Instance {
         let app_info = vk::ApplicationInfo::default()
             .application_name(&application_name)
             .application_version(application_version.as_u32())
-            .engine_name(engine_name().1)
+            .engine_name(c"leimu")
             .engine_version(engine_version().as_u32())
             .api_version(vk::make_api_version(0, 1, 4, 0));
         let create_info = vk::InstanceCreateInfo::default()

@@ -477,7 +477,7 @@ fn main() -> Result<(), leimu::AnyError> {
         let swapchain = device.create_swapchain(
             Some("swapchain"),
             surface,
-            present_queue.clone(),
+            present_queue,
         )?;
         let command_pool = present_queue.create_command_pool(
             leimu::CommandPoolAttributes {

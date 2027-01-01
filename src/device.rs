@@ -1172,11 +1172,11 @@ impl Device {
     /// In addition to the valid usages of [`VertexPipelineAttributes`]:
     /// - the type of `pipeline_layout` **must** be [`PipelineLayoutType::vertex`].
     #[inline]
-    pub fn create_vertex_pipeline(
+    pub fn create_vertex_pipeline<'a>(
         &self,
-        attributes: VertexPipelineAttributes<'_>,
+        attributes: VertexPipelineAttributes<'a>,
         pipeline_layout: &PipelineLayout,
-        pipeline_cache: impl Into<Option<PipelineCache>>,
+        pipeline_cache: impl Into<Option<&'a PipelineCache>>,
         alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<VertexPipeline, GraphicsPipelineError> {
         self.use_tmp_alloc(|tmp_alloc| {
@@ -1184,7 +1184,7 @@ impl Device {
                 self.clone(),
                 attributes,
                 pipeline_layout.clone(),
-                pipeline_cache.into(), 
+                pipeline_cache.into().cloned(), 
                 alloc.into().unwrap_or_default(),
                 &tmp_alloc,
             )
@@ -1206,11 +1206,11 @@ impl Device {
     /// In addition to the valid usages of [`MeshPipelineAttributes`]:
     /// - the type of `pipeline_layout` **must** be [`PipelineLayoutType::mesh`].
     #[inline]
-    pub fn create_mesh_pipeline(
+    pub fn create_mesh_pipeline<'a>(
         &self,
-        attributes: MeshPipelineAttributes<'_>,
+        attributes: MeshPipelineAttributes<'a>,
         pipeline_layout: &PipelineLayout,
-        pipeline_cache: impl Into<Option<PipelineCache>>,
+        pipeline_cache: impl Into<Option<&'a PipelineCache>>,
         alloc: impl Into<Option<AnyAllocator>>,
     ) -> Result<MeshPipeline, GraphicsPipelineError> {
         self.use_tmp_alloc(|tmp_alloc| {
@@ -1218,7 +1218,7 @@ impl Device {
                 self.clone(),
                 attributes,
                 pipeline_layout.clone(),
-                pipeline_cache.into(), 
+                pipeline_cache.into().cloned(), 
                 alloc.into().unwrap_or_default(),
                 &tmp_alloc,
             )
