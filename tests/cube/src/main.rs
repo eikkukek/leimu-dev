@@ -159,7 +159,7 @@ fn create_ferris_image(
             )?,
             set_attributes: &[leimu::DescriptorSetLayoutAttributes {
                 set: 0,
-                push_descriptor: true,
+                flags: leimu::DescriptorSetLayoutFlags::PUSH_DESCRIPTOR,
                 ..Default::default()
             }],
             binding_attributes: &[],

@@ -101,7 +101,7 @@ impl<'a, 'b> GeneralPipelineCommands<'a, 'b>
                 "no resource with set `{set}' and binding `{binding}` found in the pipeline layout"
             ))?
         };
-        if !layout.push_descriptor_sets()[set as usize] {
+        if !layout.set_flags()[set as usize].contains(DescriptorSetLayoutFlags::PUSH_DESCRIPTOR) {
             Err(err!(
                 "set `{set}` is not a push descriptor set",
             ))?

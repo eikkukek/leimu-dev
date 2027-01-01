@@ -339,6 +339,7 @@ impl<'view> ColorAttachment<'view> {
         tmp_alloc: &FrameAlloc,
     ) -> (vk::RenderingAttachmentInfo<'static>, u32, u32, u32) {
         unsafe {
+            state_cache.image_views.insert(self.image_view.get_view().clone());
             state_cache.insert_image(
                 self.image_view.image().clone(),
                 ImageState {
@@ -369,6 +370,7 @@ impl<'view> ColorAttachment<'view> {
         let mut layer_count = self.image_view.subresource_range().layer_count;
         if let Some(ResolveAttachment { image_view, resolve_mode }) = &self.resolve_attachment {
             unsafe {
+                state_cache.image_views.insert(image_view.get_view().clone());
                 state_cache.insert_image(
                     image_view.image().clone(),
                     ImageState {
@@ -866,6 +868,7 @@ impl<'view> DepthStencilAttachment<'view> {
             DepthStencilInternal::Depth { image_view, resolve_attachment, store_op, load_op, } => {
                 let layout = vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL;
                 unsafe {
+                    state_cache.image_views.insert(image_view.get_view().clone());
                     state_cache.insert_image(
                         image_view.image().clone(),
                         ImageState {
@@ -896,6 +899,7 @@ impl<'view> DepthStencilAttachment<'view> {
                     attachment.resolve_mode = (*resolve_mode).into();
                     attachment.resolve_image_view = image_view.get_view().handle();
                     unsafe {
+                        state_cache.image_views.insert(image_view.get_view().clone());
                         state_cache.insert_image(
                             image_view.image().clone(),
                             ImageState {
@@ -927,6 +931,7 @@ impl<'view> DepthStencilAttachment<'view> {
             DepthStencilInternal::Stencil { image_view, resolve_attachment, load_op, store_op } => {
                 let layout = vk::ImageLayout::STENCIL_ATTACHMENT_OPTIMAL;
                 unsafe {
+                    state_cache.image_views.insert(image_view.get_view().clone());
                     state_cache.insert_image(
                         image_view.image().clone(),
                         ImageState {
@@ -954,6 +959,7 @@ impl<'view> DepthStencilAttachment<'view> {
                     attachment.resolve_mode = (*resolve_mode).into();
                     attachment.resolve_image_view = image_view.get_view().handle();
                     unsafe {
+                        state_cache.image_views.insert(image_view.get_view().clone());
                         state_cache.insert_image(
                             image_view.image().clone(),
                             ImageState {
@@ -991,6 +997,7 @@ impl<'view> DepthStencilAttachment<'view> {
                     ..Default::default()
                 }; 2];
                 unsafe {
+                    state_cache.image_views.insert(image_view.get_view().clone());
                     state_cache.insert_image(
                         image_view.image().clone(),
                         ImageState {
@@ -1007,6 +1014,7 @@ impl<'view> DepthStencilAttachment<'view> {
                 let ImageExtent { mut width, mut height, .. } = image_view.image().extent();
                 let mut layer_count = image_view.subresource_range().layer_count;
                 if let Some((image_view, depth_mode, stencil_mode)) = resolve_attachment {
+                    state_cache.image_views.insert(image_view.get_view().clone());
                     unsafe {
                         state_cache.insert_image(
                             image_view.image().clone(),

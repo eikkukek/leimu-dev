@@ -317,7 +317,13 @@ impl DescriptorPool {
                     "no set `{}` in `pipeline_layout",
                     attributes.set,
                 ))?;
-            if pipeline_layout.push_descriptor_sets()[attributes.set as usize] {
+            let flags = pipeline_layout
+                .set_flags()[attributes.set as usize];
+            let last_binding = pipeline_layout
+                .last_binding_per_set()
+                [attributes.set as usize];
+            if flags.contains(DescriptorSetLayoutFlags::PUSH_DESCRIPTOR)
+            {
                 Err(err!(
                     "`set` is a push descriptor set",
                 ))?
@@ -396,14 +402,38 @@ impl DescriptorPool {
                         resource.binding,
                     ))?;
                 binding_numbers.push(binding.binding);
+                let max_count = __variant_some!(
+                    ShaderResourceCount::Static = resource.count
+                ).unwrap() as usize;
+                let allow_variable = flags
+                    .contains(DescriptorSetLayoutFlags::VARIABLE_DESCRIPTOR_COUNT)
+                    && resource.binding == last_binding;
+                macro_rules! check_count {
+                    ($b:ident) => {
+                        if allow_variable {
+                            if $b.len() > max_count {
+                                Err(err!(
+                                    "the number of resources provided for binding `{}` is greater than the upper bound `{max_count}`",
+                                    resource.binding,
+                                ))?
+                            }
+                        } else if $b.len() != max_count {
+                            Err(err!(
+                                "the number of resource provided for binding `{}` is not equal to the descriptor count `{max_count}`",
+                                resource.binding,
+                            ))?
+                        }
+                    };
+                }
                 match resource.ty {
-                    DescriptorType::Sampler => { 
+                    DescriptorType::Sampler => {
                         let BindingResources::Sampler(s) = binding.resources else {
                             Err(err!(
                                 "mismatched descriptor types: expected `Sampler` for binding `{}`",
                                 resource.binding,
                             ))?
                         };
+                        check_count!(s);
                         let current_len = image_infos.len();
                         for &sampler in s.iter() {
                             samplers.push(sampler.clone());
@@ -441,6 +471,7 @@ impl DescriptorPool {
                                 resource.binding,
                             ))?
                         };
+                        check_count!(s);
                         let current_len = image_infos.len();
                         for (i, image_sampler) in s.iter().copied().enumerate() {
                             samplers.push(image_sampler.sampler.clone());
@@ -494,6 +525,7 @@ impl DescriptorPool {
                                 resource.binding,
                             ))?
                         };
+                        check_count!(s);
                         let current_len = image_infos.len();
                         for (i, view) in s.iter().copied().enumerate() {
                             images.push(ImageResource {
@@ -546,6 +578,7 @@ impl DescriptorPool {
                                 resource.binding,
                             ))?
                         };
+                        check_count!(s);
                         let current_len = image_infos.len();
                         let format = resource.image_format;
                         let image_attributes = resource.image_attributes;
@@ -642,6 +675,7 @@ impl DescriptorPool {
                                 resource.binding,
                             ))?
                         };
+                        check_count!(buf);
                         let current_len = buffer_infos.len();
                         for (i, buf) in buf.iter().copied().enumerate() {
                             buffers.push(BufferResource {
@@ -710,6 +744,7 @@ impl DescriptorPool {
                                 resource.binding,
                             ))?
                         };
+                        check_count!(buf);
                         let current_len = buffer_infos.len();
                         for (i, buf) in buf.iter().copied().enumerate() {
                             buffers.push(BufferResource {
@@ -780,6 +815,19 @@ impl DescriptorPool {
                                 resource.binding,
                             ))?
                         };
+                        if allow_variable {
+                            if inline.data.len() > max_count {
+                                Err(err!(
+                                    "the number of resources provided for binding `{}` is greater than the upper bound `{max_count}`",
+                                    resource.binding,
+                                ))?
+                            }
+                        } else if inline.data.len() != max_count {
+                            Err(err!(
+                                "the number of resource provided for binding `{}` is not equal to the descriptor count `{max_count}`",
+                                resource.binding,
+                            ))?
+                        }
                         if !inline.data.len().is_multiple_of(4) {
                             Err(err!(
                                 "the length of the `data` `{}` of a `InlineUniformBlock` binding at binding number `{}` is not a multiple of `4`",

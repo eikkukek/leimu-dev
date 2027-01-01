@@ -23,6 +23,37 @@ crate::__id!(
     PipelineLayoutId
 );
 
+bitflags::bitflags! {
+    /// A bitmask of additional descriptor set layout attributes.
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct DescriptorSetLayoutFlags: u8 {
+        /// Specifies that the set is a push descriptor set and is directly pushed to the
+        /// [`CommandBuffer`] instead of allocated from a pool.
+        ///
+        /// # Valid usage
+        /// If this is `set`:
+        /// - the [`vk_14::push_descriptor`] feature **must** be enabled, and
+        /// - the total number descriptors **must** be less than [`max_push_descriptors`], and
+        /// - the set **must** not contain a descriptor with the [`InlineUniformBlock`] descriptor type.
+        ///
+        /// [`max_push_descriptors`]: vk_14::push_descriptor::Properties::max_push_descriptors
+        /// [`InlineUniformBlock`]: DescriptorType::InlineUniformBlock
+        const PUSH_DESCRIPTOR = 0x1;
+        /// Specifies that the last binding in this set has a variable descriptor count.
+        ///
+        /// The reflected descriptor count is then an upper bound to the number of descriptors in the
+        /// set.
+        ///
+        /// # Valid usage
+        /// If this is set:
+        /// - [`push_descriptor`][Self::push_descriptor] **must** be `false`, and
+        /// - The [`vk_12::descriptor_binding_variable_descriptor_count`] feature **must** be enabled.
+        const VARIABLE_DESCRIPTOR_COUNT = 0x2;
+    }
+}
+
+__bitflags_display!(DescriptorSetLayoutFlags);
+
 #[derive(Clone)]
 pub(crate) enum PipelineLayoutTypeInner
 {
@@ -294,27 +325,8 @@ pub struct DescriptorBindingAttributes<'a> {
 pub struct DescriptorSetLayoutAttributes {
     /// The set these attributes target.
     pub set: u32,
-    /// Whether the set is a push descriptor set and is directly pushed to the [`CommandBuffer`]
-    /// instead of allocated from a pool.
-    ///
-    /// # Valid usage
-    /// If this is `true`:
-    /// - the [`vk_14::push_descriptor`] feature **must** be enabled, and
-    /// - the total number descriptors **must** be less than [`max_push_descriptors`], and
-    /// - the set **must** not contain a descriptor with the [`InlineUniformBlock`] descriptor type.
-    ///
-    /// [`max_push_descriptors`]: vk_14::push_descriptor::Properties::max_push_descriptors
-    /// [`InlineUniformBlock`]: DescriptorType::InlineUniformBlock
-    pub push_descriptor: bool,
-    /// Indicates that the last binding in this set has a variable descriptor count.
-    ///
-    /// The reflected descriptor count is then an upper bound to the number of descriptors in the
-    /// set.
-    ///
-    /// # Valid usage
-    /// - [`push_descriptor`][Self::push_descriptor] **must** be `false`.
-    /// - The [`vk_12::descriptor_binding_variable_descriptor_count`] feature **must** be enabeld.
-    pub variable_descriptor_count: bool,
+    /// A bitmask of descriptor set layout attributes.
+    pub flags: DescriptorSetLayoutFlags,
     #[doc(hidden)]
     pub _non_exhaustive: (),
 }
@@ -383,7 +395,8 @@ struct Inner {
     set_count: u32,
     set_layouts: NonNull<vk::DescriptorSetLayout>,
     bindings_per_set: NonNull<u32>,
-    push_descriptor_sets: NonNull<bool>,
+    last_binding_per_set: NonNull<u32>,
+    set_flags: NonNull<DescriptorSetLayoutFlags>,
     pack_layout: alloc::Layout,
 }
 
@@ -499,7 +512,8 @@ impl PipelineLayout {
         let mut resources = NonNull::<ShaderResource>::dangling();
         let mut push_constants = NonNull::<PushConstantRange>::dangling();
         let mut bindings_per_set = NonNull::<u32>::dangling();
-        let mut push_descriptor_sets = NonNull::<bool>::dangling();
+        let mut set_flags = NonNull::<DescriptorSetLayoutFlags>::dangling();
+        let mut last_bindings = NonNull::<u32>::dangling();
         let mut tag_slice_ptr = None;
         let allocation =
         if let Some(tag) = attributes.tag {
@@ -512,7 +526,8 @@ impl PipelineLayout {
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
                     pack_block(&mut bindings_per_set, set_count as usize).unwrap(),
-                    pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
+                    pack_block(&mut set_flags, set_count as usize).unwrap(),
+                    pack_block(&mut last_bindings, set_count as usize).unwrap(),
                     pack_block(&mut tag_ptr, tag.len()).unwrap(),
                 ]
             ).expect("allocation with `alloc` failed");
@@ -537,7 +552,8 @@ impl PipelineLayout {
                     pack_block(&mut resources, resource_count).unwrap(),
                     pack_block(&mut push_constants, push_constant_count).unwrap(),
                     pack_block(&mut bindings_per_set, set_count as usize).unwrap(),
-                    pack_block(&mut push_descriptor_sets, set_count as usize).unwrap(),
+                    pack_block(&mut set_flags, set_count as usize).unwrap(),
+                    pack_block(&mut last_bindings, set_count as usize).unwrap(),
                 ]
             ).expect("allocation with `allocator` failed")
         };
@@ -553,11 +569,12 @@ impl PipelineLayout {
                 FixedVec32::from_parts(resources, 0, resource_count as u32),
                 FixedVec32::from_parts(push_constants, 0, push_constant_count as u32),
                 FixedVec32::from_parts(set_layouts, 0, set_count),
-                FixedVec32::from_parts(push_descriptor_sets, 0, set_count),
+                FixedVec32::from_parts(set_flags, 0, set_count),
                 FixedVec32::from_parts(bindings_per_set, 0, set_count),
+                FixedVec32::from_parts(last_bindings, 0, set_count),
                 true,
             )},
-            |(mut a, b, c, d, e, clear)| {
+            |(mut a, b, c, d, e, f, clear)| {
                 // only `ShaderResource` needs drop.
                 if clear {
                     a.clear();
@@ -567,6 +584,7 @@ impl PipelineLayout {
                 forget(c);
                 forget(d);
                 forget(e);
+                forget(f);
             }
         );
         static SHADER_STAGES: [ExecutionModel; ExecutionModel::VARIANT_COUNT] = [
@@ -850,11 +868,10 @@ impl PipelineLayout {
                 .copied()
                 .unwrap_or(DescriptorSetLayoutAttributes {
                     set: i,
-                    push_descriptor: false,
                     ..Default::default()
                 });
             let max_push_descriptors =
-                if attrs.push_descriptor
+                if attrs.flags.contains(DescriptorSetLayoutFlags::PUSH_DESCRIPTOR)
                 {
                     let Some(feature) = device.get_feature(vk_14::push_descriptor::NAME) else {
                         Err(PipelineLayoutError::PushDescriptorNotEnabled)?
@@ -867,7 +884,7 @@ impl PipelineLayout {
                 .iter()
                 .filter(|r| r.set == i)
                 .count_u32();
-            v.3.push(attrs.push_descriptor);
+            v.3.push(attrs.flags);
             v.4.push(binding_count);
             let mut bindings = FixedVec32
                 ::with_capacity_in(binding_count, &tmp_alloc)
@@ -876,6 +893,7 @@ impl PipelineLayout {
                 ::with_len_in(binding_count, vk::DescriptorBindingFlags::empty(), &tmp_alloc)
                 .unwrap();
             let mut num_push_descriptors = 0;
+            let mut last_binding = 0;
             for r in v.0
                 .iter()
                 .filter(|r| r.set == i)
@@ -883,7 +901,7 @@ impl PipelineLayout {
                 let descriptor_count = __variant_some!(
                     ShaderResourceCount::Static = r.count
                 ).unwrap();
-                if attrs.push_descriptor {
+                if attrs.flags.contains(DescriptorSetLayoutFlags::PUSH_DESCRIPTOR) {
                     if r.ty == DescriptorType::InlineUniformBlock {
                         Err(PipelineLayoutError::InvalidPushDescriptorType {
                             descriptor_type: r.ty,
@@ -898,19 +916,21 @@ impl PipelineLayout {
                     stage_flags: r.execution_model.into(),
                     ..Default::default()
                 });
+                last_binding = r.binding;
             }
-            if attrs.variable_descriptor_count
+            if attrs.flags.contains(DescriptorSetLayoutFlags::VARIABLE_DESCRIPTOR_COUNT)
             {
                 if !device.are_flags32_supported(DescriptorIndexingFeatures::VARIABLE_DESCRIPTOR_COUNT) {
                     Err(PipelineLayoutError::VariableDescriptorCountNotEnabled)?
                 }
-                if attrs.push_descriptor {
+                if attrs.flags.contains(DescriptorSetLayoutFlags::PUSH_DESCRIPTOR) {
                     Err(PipelineLayoutError::VariablePushDescriptorCount)?
                 }
                 if let Some(f) = binding_flags.last_mut() {
                     *f = vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT;
                 }
             }
+            v.5.push(last_binding);
             if num_push_descriptors > max_push_descriptors {
                 Err(PipelineLayoutError::TooManyPushDescriptors {
                     count: num_push_descriptors,
@@ -920,7 +940,7 @@ impl PipelineLayout {
             let mut binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
                 .binding_flags(&binding_flags);
             let create_info = vk::DescriptorSetLayoutCreateInfo {
-                flags: if attrs.push_descriptor {
+                flags: if attrs.flags.contains(DescriptorSetLayoutFlags::PUSH_DESCRIPTOR) {
                     vk::DescriptorSetLayoutCreateFlags::PUSH_DESCRIPTOR
                 } else {
                     default()
@@ -960,7 +980,7 @@ impl PipelineLayout {
                     err,
                 })
         })?;
-        vecs.5 = false;
+        vecs.6 = false;
         let pack_layout = DropGuard::dismiss(alloc_guard).1;
         DropGuard::dismiss(set_guard);
         drop(shaders);
@@ -982,8 +1002,9 @@ impl PipelineLayout {
                 ),
                 set_count: vecs.2.len(),
                 set_layouts,
-                push_descriptor_sets,
+                set_flags,
                 bindings_per_set,
+                last_binding_per_set: last_bindings,
                 pack_layout,
             });
         }
@@ -1063,13 +1084,13 @@ impl PipelineLayout {
         }
     }
 
-    /// Returns a slice over boolean values indicating which sets were created with the
-    /// [`DescriptorSetLayoutAttributes::push_descriptor`] set to `true`.
+    /// Returns a slice over [`DescriptorSetLayoutFlags`] indicating additional attributes of
+    /// descriptor set layouts in this pipeline layout.
     #[inline]
-    pub fn push_descriptor_sets(&self) -> &[bool] {
+    pub fn set_flags(&self) -> &[DescriptorSetLayoutFlags] {
         unsafe {
             NonNull::slice_from_raw_parts(
-                self.inner().push_descriptor_sets,
+                self.inner().set_flags,
                 self.inner().set_count as usize,
             ).as_ref()
         }
@@ -1090,6 +1111,16 @@ impl PipelineLayout {
     pub(crate) fn handle(&self) -> vk::PipelineLayout {
         unsafe {
             self.inner().handle
+        }
+    }
+
+    #[inline]
+    pub(crate) fn last_binding_per_set(&self) -> &[u32] {
+unsafe {
+            NonNull::slice_from_raw_parts(
+                self.inner().last_binding_per_set,
+                self.inner().set_count as usize,
+            ).as_ref()
         }
     }
 
