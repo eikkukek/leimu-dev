@@ -298,18 +298,18 @@ impl DescriptorPool {
     /// # Valid usage
     /// - For each matched [`DescriptorType`] in the descriptor set layout, the associated
     ///   [pool size] **must** have been created with a value different from `None`.
-    pub fn create_descriptor_set(
+    pub fn create_descriptor_set<'a>(
         &self,
-        attributes: DescriptorSetAttributes<'_>,
+        attributes: DescriptorSetAttributes<'a>,
         pipeline_layout: &PipelineLayout,
-        alloc: Option<AnyAllocator>,
+        alloc: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<PoolAllocationResult, Error> {
         self.device().use_tmp_alloc(|tmp_alloc| {
             let pipeline_layout = pipeline_layout.clone();
             if let Some(tag) = self.tag() {
                 log::trace!("validating `DescriptorSet` `{tag}`");
             }
-            let alloc = alloc.unwrap_or_default();
+            let alloc = alloc.into().cloned().unwrap_or_default();
             let &set_layout = pipeline_layout
                 .set_layouts()
                 .get(attributes.set as usize)
@@ -356,6 +356,24 @@ impl DescriptorPool {
                     BindingResources::InlineUniformBlock(_) => {
                         inline_uniform_count += 1;
                     },
+                }
+            }
+            let mut handle = vk::DescriptorSet::null();
+            if let Err(res) = unsafe { self.device()
+                .functions()
+                .allocate_descriptor_sets(
+                    &vk::DescriptorSetAllocateInfo::default()
+                        .descriptor_pool(*pool)
+                        .set_layouts(&[set_layout]),
+                    slice::from_mut(&mut handle),
+                )
+            } {
+                if res == vk::Result::ERROR_FRAGMENTED_POOL {
+                    return Ok(PoolAllocationResult::Fragmented)
+                } else if res == vk::Result::ERROR_OUT_OF_POOL_MEMORY {
+                    return Ok(PoolAllocationResult::OutOfPoolMemory)
+                } else {
+                    Err(Error::new(Some(res), "`vkAllocateDescriptorSets` failed"))?
                 }
             }
             let mut buffers = FixedVec32::with_capacity_in(
@@ -850,24 +868,6 @@ impl DescriptorPool {
                             .push_next(unsafe { &mut *write })
                         );
                     },
-                }
-            }
-            let mut handle = vk::DescriptorSet::null();
-            if let Err(res) = unsafe { self.device()
-                .functions()
-                .allocate_descriptor_sets(
-                    &vk::DescriptorSetAllocateInfo::default()
-                        .descriptor_pool(*pool)
-                        .set_layouts(&[set_layout]),
-                    slice::from_mut(&mut handle),
-                )
-            } {
-                if res == vk::Result::ERROR_FRAGMENTED_POOL {
-                    return Ok(PoolAllocationResult::Fragmented)
-                } else if res == vk::Result::ERROR_OUT_OF_POOL_MEMORY {
-                    return Ok(PoolAllocationResult::OutOfPoolMemory)
-                } else {
-                    Err(Error::new(Some(res), "`vkAllocateDescriptorSets` failed"))?
                 }
             }
             for write in &mut writes {
