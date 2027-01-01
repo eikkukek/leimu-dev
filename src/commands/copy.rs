@@ -146,6 +146,80 @@ pub struct ImageTexelCopy<'a> {
 
 impl CommandBufferRecorder<'_> {
 
+    /// Updates the contents of a buffer up to `65536` bytes.
+    ///
+    /// # Valid usage
+    /// - `dst` **must** have been created with the [`TRANSFER_DST`] usage.
+    /// - `dst_offset` **must** be less than the size of `dst`.
+    /// - `dst_offset + data.len()` **must** be less than or equal to the size of `dst`.
+    /// - `dst_offset` **must** be a multiple of `4`.
+    /// - `data.len()` **must** be less than or equal to `65536` and it **must** be a multiple of
+    ///   `4`.
+    ///
+    /// [`TRANSFER_DST`]: BufferUsages::TRANSFER_DST
+    pub fn update_buffer(
+        &mut self,
+        dst: &Buffer,
+        dst_offset: DeviceSize,
+        data: &[u8],
+    ) -> Result<(), Error> {
+        if !dst.usage().contains(BufferUsages::TRANSFER_DST) {
+            Err(err!(
+                "`dst` doesn't have the `TRANSFER_DST` usage"
+            ))?
+        }
+        if dst_offset >= dst.size() {
+            Err(err!(
+                "`dst_offset` is greater than or equal to `dst.size()`",
+            ))?
+        }
+        if dst_offset + data.len() as u64 > dst.size() {
+            Err(err!(
+                "`dst_offset + data.len()` is greater than `dst.size()`",
+            ))?
+        }
+        if !dst_offset.is_multiple_of(4) {
+            Err(err!(
+                "`dst_offset` is not a multiple of `4`",
+            ))?
+        }
+        if data.len() > 65536 {
+            Err(err!(
+                "`data.len()` is greater than `65536`",
+            ))?
+        }
+        if data.len().is_multiple_of(4) {
+            Err(err!(
+                "`data.len()` is not a multiple of `4`",
+            ))?
+        }
+        let queue_family_index = self
+            .command_buffer
+            .pool().queue().family_index();
+        let cache = self.command_buffer.state_cache
+            .as_mut()
+            .unwrap();
+        cache.insert_buffer(
+            dst.clone(),
+            BufferState {
+                queue_family_index,
+                stage: vk::PipelineStageFlags2::COPY,
+                access: vk::AccessFlags2::TRANSFER_WRITE,
+            });
+        unsafe {
+            self.command_buffer
+                .device()
+                .functions()
+                .cmd_update_buffer(
+                    self.command_buffer.handle(),
+                    dst.handle(),
+                    dst_offset,
+                    data,
+                );
+        }
+        Ok(())
+    }
+
     /// Copies regions of buffer memory to regions of buffer memory.
     ///
     /// # Valid usage
