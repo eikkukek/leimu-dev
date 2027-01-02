@@ -772,13 +772,17 @@ impl Image
     ///
     /// [`Allocator`]: core::alloc::Allocator
     #[inline]
-    pub fn create_view(
+    pub fn create_view<'a>(
         &self,
-        attributes: ImageViewAttributes<'_>,
-        allocator: Option<AnyAllocator>,
+        attributes: ImageViewAttributes<'a>,
+        allocator: impl Into<Option<&'a AnyAllocator>>,
     ) -> Result<ImageView, Error>
     {
-        ImageView::new(self.clone(), attributes, allocator.unwrap_or_default())
+        ImageView::new(
+            self.clone(),
+            attributes,
+            allocator.into().cloned().unwrap_or_default(),
+        )
     }
 }
 
