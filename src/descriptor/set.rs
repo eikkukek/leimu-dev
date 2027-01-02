@@ -41,6 +41,20 @@ pub struct DescriptorSetAttributes<'a> {
     /// The set index within `pipeline_layout` used to allocate this set.
     pub set: u32,
     /// The descriptor bindings used to create the set.
+    ///
+    /// # Valid usage
+    /// - Each binding number in [`set`] inside the pipeline layout **must** be included in these
+    ///   bindings.
+    /// - For each binding:
+    ///     - The [`BindingResources`] value **must** be compatible with the targeted binding. The
+    ///       bindings descriptor type **must** match according to the table documented in the
+    ///       [`BindingResources`] variant and the number of resources in the binding **must** match the
+    ///       number of descriptors in the pipeline layout with the exception that the binding in the
+    ///       pipeline layout has a variable descriptor count, in which case the number of bindings
+    ///       **must** be less than or equal to the resolved descriptor count when creating the pipeline
+    ///       layout.
+    ///
+    /// [`set`]: Self::set
     pub bindings: &'a [DescriptorBinding<'a>],
 }
 

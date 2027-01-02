@@ -295,9 +295,20 @@ impl DescriptorPool {
 
     /// Allocates and initializes a [`DescriptorSet`] with this pool.
     ///
+    /// # Parameters
+    /// - `attributes`: a [`DescriptorSetAttributes`] value containing the resources used in
+    ///   updating the descriptor set and which set in `pipeline_layout` is used to allocate this set.
+    /// - `pipeline_layout`: the pipeline layout which is used to allocate this set.
+    /// - `alloc`: this is **not** a GPU memory allocator, but a regular allocator implementing
+    ///   [`Allocator`]. It is used for allocating needed data for the [`DescriptorSet`] structure.
+    ///   If the allocator fails to allocate, this function will panic. No allocations are made
+    ///   if the returned [`PoolAllocationResult`] is not `Ok`.
+    ///
     /// # Valid usage
     /// - For each matched [`DescriptorType`] in the descriptor set layout, the associated
     ///   [pool size] **must** have been created with a value different from `None`.
+    ///
+    /// [pool size]: DescriptorPoolSizes
     pub fn create_descriptor_set<'a>(
         &self,
         attributes: DescriptorSetAttributes<'a>,
@@ -309,7 +320,6 @@ impl DescriptorPool {
             if let Some(tag) = self.tag() {
                 log::trace!("validating `DescriptorSet` `{tag}`");
             }
-            let alloc = alloc.into().cloned().unwrap_or_default();
             let &set_layout = pipeline_layout
                 .set_layouts()
                 .get(attributes.set as usize)
@@ -376,6 +386,7 @@ impl DescriptorPool {
                     Err(Error::new(Some(res), "`vkAllocateDescriptorSets` failed"))?
                 }
             }
+            let alloc = alloc.into().cloned().unwrap_or_default();
             let mut buffers = FixedVec32::with_capacity_in(
                 buffer_count,
                 alloc.clone(),

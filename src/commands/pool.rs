@@ -92,7 +92,7 @@ pub type CommandPoolAttributes<'a> = attributes::CommandPoolAttributes<&'a str>;
 /// A command pool, which **can** be used to allocate [command buffers] with
 /// [`Self::allocate_command_buffer`].
 ///
-/// To create a command pool, use [`Device::create_command_pool`].
+/// To create a command pool, use [`DeviceQueue::create_command_pool`].
 ///
 /// [command buffers]: CommandBuffer
 #[derive(Clone)]
